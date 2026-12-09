@@ -53,8 +53,90 @@ step('matrix (priority × effort) renders quadrants and the walk-through', async
 	await p.waitForSelector('.note.selected');
 });
 
+step('matrix canvas: drag a note to another cell writes both values; Esc cancels a drag', async (p) => {
+	// The team TV: the whole plane on screen, so the mouse can reach every cell
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[aria-label="Value vs effort matrix"] [data-cell]');
+	// The cell a note is in: its band ids, and the labels of its row and column
+	const where = (title) =>
+		p.evaluate((t) => {
+			const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+			const c = n?.closest('[data-cell]');
+			return c ? `${c.dataset.y}|${c.dataset.x}` : null;
+		}, title);
+	const title = await p.locator('.canvas .note .title').last().textContent();
+	const before = await where(title);
+	// The first cell (highest priority, least effort) that isn't the note's own
+	const cells = p.locator('[data-cell]');
+	let target = 0;
+	while ((await cells.nth(target).getAttribute('data-y')) + '|' + (await cells.nth(target).getAttribute('data-x')) === before) target++;
+	const want = `${await cells.nth(target).getAttribute('data-y')}|${await cells.nth(target).getAttribute('data-x')}`;
+	const drag = async (escape) => {
+		const nb = await p.locator('.canvas .note', { hasText: title }).boundingBox();
+		const tb = await cells.nth(target).boundingBox();
+		await p.mouse.move(nb.x + 30, nb.y + 20);
+		await p.mouse.down();
+		await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height - 15, { steps: 10 });
+		if (!(await p.locator('.note.ghost').count())) throw new Error('no drag ghost');
+		if (!(await p.locator('.cell.target').count())) throw new Error('target cell not highlighted');
+		if (escape) await p.keyboard.press('Escape');
+		await p.mouse.up();
+	};
+	await drag(true);
+	if ((await where(title)) !== before) throw new Error('Esc did not cancel the drag');
+	await drag(false);
+	await p.waitForFunction(([t, w]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		const c = n?.closest('[data-cell]');
+		return c && `${c.dataset.y}|${c.dataset.x}` === w;
+	}, [title, want]);
+	// Saved in GitLab: still there after a reload
+	await p.waitForTimeout(300);
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[data-cell]');
+	if ((await where(title)) !== want) throw new Error(`dropped note not saved: ${await where(title)} != ${want}`);
+	// Alt+↓ moves the selected note one priority down
+	await p.locator('.canvas .note', { hasText: title }).click();
+	const y0 = (await where(title)).split('|')[0];
+	await p.keyboard.press('Alt+ArrowDown');
+	await p.waitForFunction(([t, y]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		return n && n.closest('[data-cell]').dataset.y !== y;
+	}, [title, y0]);
+	await p.setViewportSize(size);
+});
+
+step('matrix canvas: double-click empty space, type a title, Enter creates an issue there', async (p) => {
+	// The team TV: the whole plane on screen, so the mouse can reach every cell
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[data-cell]');
+	const cell = p.locator('[data-cell]').first();
+	const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+	const box = await cell.boundingBox();
+	await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+	await p.waitForSelector('.draft textarea:focus');
+	await p.keyboard.press('Escape');
+	if (await p.locator('.draft').count()) throw new Error('Esc did not cancel the new note');
+	await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+	await p.keyboard.type('Smoke sticky note');
+	await p.keyboard.press('Enter');
+	await p.waitForSelector('.canvas .note:has-text("Smoke sticky note")');
+	const at = await p.evaluate(() => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === 'Smoke sticky note');
+		const c = n.closest('[data-cell]');
+		return `${c.dataset.y}|${c.dataset.x}`;
+	});
+	if (at !== want) throw new Error(`new note landed in ${at}, not ${want}`);
+	if (await p.locator('.draft').count()) throw new Error('draft still open');
+	await p.setViewportSize(size);
+});
+
 step('prioritization: the filter is in the URL (?f=), ?status= is a shorthand for its Status rules', async (p) => {
-	const labels = async () => new Set(await p.locator('.note .status-label').allInnerTexts());
+	const labels = async () => new Set(await p.locator('.note .status-label').allTextContents());
 	const params = () => new URL(p.url()).searchParams;
 	// Default: the config filter hides done and canceled
 	await open(p, '/p/priority-effort');

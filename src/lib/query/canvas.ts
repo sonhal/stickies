@@ -1,0 +1,104 @@
+/**
+ * The sticky canvas: a prioritization matrix drawn as one plane cut into bands, one row per option of
+ * the y axis and one column per option of the x axis (e.g. Priority × Effort = 4 × 3 cells). Notes sit
+ * in the cell of their two values, so dragging a note to another cell, or creating one there, is
+ * exactly a write of those values. The 2×2 quadrants are regions of whole bands on top.
+ *
+ * Pure: no Svelte, no DOM. Only option axes (select, status) have bands; a matrix with a number or
+ * date axis is drawn by the quadrant board instead.
+ */
+import type { WriteValue } from '$lib/fields/apply';
+import type { FieldKey, WorkItem } from '$lib/fields/types';
+import { dropWrite } from './board';
+import type { AxisBand, Placed, ResolvedAxis } from './matrix';
+import type { QuadrantKey } from './types';
+
+export interface QuadrantRegion {
+	key: QuadrantKey;
+	/** 0-based band indexes in screen order, end exclusive */
+	rows: [number, number];
+	cols: [number, number];
+}
+
+export interface CanvasGrid {
+	/** x bands left → right */
+	cols: AxisBand[];
+	/** y bands top → bottom */
+	rows: AxisBand[];
+	/** Only quadrants that have bands on both axes (a one-option axis has no low half) */
+	regions: QuadrantRegion[];
+}
+
+/**
+ * Bands in screen order: low effort on the left and high priority on top, unless an axis is inverted.
+ * null when either axis has no bands (a number or date axis, or a missing field).
+ */
+export function canvasGrid(x: ResolvedAxis, y: ResolvedAxis): CanvasGrid | null {
+	if (!x.bands?.length || !y.bands?.length) return null;
+	const cols = x.config.invert ? [...x.bands].reverse() : [...x.bands];
+	const rows = y.config.invert ? [...y.bands] : [...y.bands].reverse();
+	const span = (bands: AxisBand[], high: boolean): [number, number] | null => {
+		const idx = bands.flatMap((b, i) => (b.high === high ? [i] : []));
+		return idx.length ? [idx[0], idx[idx.length - 1] + 1] : null;
+	};
+	const regions: QuadrantRegion[] = [];
+	for (const xh of [false, true]) {
+		for (const yh of [false, true]) {
+			const c = span(cols, xh);
+			const r = span(rows, yh);
+			if (c && r) regions.push({ key: `${xh ? 'high' : 'low'}${yh ? 'High' : 'Low'}` as QuadrantKey, rows: r, cols: c });
+		}
+	}
+	return { cols, rows, regions };
+}
+
+export const cellKey = (xBand: string, yBand: string) => `${xBand}\u0000${yBand}`;
+
+/** Placed items by cell, in the order given (the matrix's: most important, then oldest). */
+export function groupByCell(placed: Placed[], x: ResolvedAxis, y: ResolvedAxis): Map<string, Placed[]> {
+	const out = new Map<string, Placed[]>();
+	for (const p of placed) {
+		const xb = x.bandOf(p.item);
+		const yb = y.bandOf(p.item);
+		if (xb === null || yb === null) continue;
+		const k = cellKey(xb, yb);
+		const list = out.get(k);
+		if (list) list.push(p);
+		else out.set(k, [p]);
+	}
+	return out;
+}
+
+export type MoveWrites = { writes: { key: FieldKey; value: WriteValue }[] } | { error: string };
+
+/**
+ * The field writes that put an item in another cell: one per axis whose band changes, none when it is
+ * dropped where it was. Multi-select axes swap the option the note was shown by for the new one.
+ */
+export function moveWrites(item: WorkItem, x: ResolvedAxis, y: ResolvedAxis, to: { x: string; y: string }): MoveWrites {
+	const writes: { key: FieldKey; value: WriteValue }[] = [];
+	for (const [axis, target] of [
+		[x, to.x],
+		[y, to.y]
+	] as const) {
+		const from = axis.bandOf(item);
+		if (from === target) continue;
+		if (!axis.field) return { error: `${axis.title} is missing` };
+		const w = dropWrite(item, axis.field, from, target);
+		if (!w) continue;
+		if ('error' in w) return { error: w.error };
+		writes.push(w);
+	}
+	return { writes };
+}
+
+/**
+ * The band next to `current` on screen: dx −1/+1 = the column to the left/right, dy −1/+1 = the row
+ * above/below. null at the edge.
+ */
+export function neighbourBand(grid: CanvasGrid, axis: 'x' | 'y', current: string, delta: 1 | -1): string | null {
+	const bands = axis === 'x' ? grid.cols : grid.rows;
+	const i = bands.findIndex((b) => b.id === current);
+	if (i === -1) return null;
+	return bands[i + delta]?.id ?? null;
+}

@@ -43,6 +43,21 @@ export interface ResolvedAxis {
 	/** null = the item has no value on this axis */
 	read: (item: WorkItem) => { high: boolean; score: number } | null;
 	text: (item: WorkItem) => string;
+	/**
+	 * Option axes only (select, status): one band per option, lowest first, each in the low or high
+	 * half. The sticky canvas draws a row/column per band and a drop on one writes its option.
+	 * null for number and date axes, which have no fixed values to snap to.
+	 */
+	bands: AxisBand[] | null;
+	/** The band (option id) an item sits in: the option `read` scores it by. null = no value. */
+	bandOf: (item: WorkItem) => string | null;
+}
+
+export interface AxisBand {
+	/** Option id */
+	id: string;
+	label: string;
+	high: boolean;
 }
 
 function daysUntil(date: string, now: Date): number {
@@ -72,7 +87,9 @@ export function resolveAxis(
 		field,
 		title,
 		lowLabel: axis.lowLabel ?? `Low ${title.toLowerCase()}`,
-		highLabel: axis.highLabel ?? `High ${title.toLowerCase()}`
+		highLabel: axis.highLabel ?? `High ${title.toLowerCase()}`,
+		bands: null,
+		bandOf: () => null
 	};
 	if (!field) {
 		return {
@@ -100,20 +117,33 @@ export function resolveAxis(
 			warning = `"${title}" is a select field, so the axis is split in half.`;
 		}
 		if (count === 0) warning = `"${title}" has no options.`;
+		// multi-select: the highest selected option counts
+		const best = (item: WorkItem) => {
+			let top: { id: string; rank: number; pos: number } | null = null;
+			for (const id of valueIds(item.values[field.key])) {
+				const r = optionRank(field, id, dir);
+				const pos = normalizedPosition(field, id, dir);
+				if (r && pos !== null && (!top || r.rank > top.rank)) top = { id, rank: r.rank, pos };
+			}
+			return top;
+		};
+		const bands = (field.options ?? [])
+			.flatMap((o) => {
+				const r = optionRank(field, o.id, dir);
+				return r ? [{ id: o.id, label: o.label, rank: r.rank }] : [];
+			})
+			.sort((a, b) => a.rank - b.rank)
+			.map(({ id, label, rank }) => ({ id, label, high: rank >= cut }));
 		return {
 			...base,
 			problem: null,
 			warning,
 			text,
+			bands,
+			bandOf: (item) => best(item)?.id ?? null,
 			read: (item) => {
-				// multi-select: the highest selected option counts
-				let best: { rank: number; pos: number } | null = null;
-				for (const id of valueIds(item.values[field.key])) {
-					const r = optionRank(field, id, dir);
-					const pos = normalizedPosition(field, id, dir);
-					if (r && pos !== null && (!best || r.rank > best.rank)) best = { rank: r.rank, pos };
-				}
-				return best ? { high: best.rank >= cut, score: best.pos } : null;
+				const b = best(item);
+				return b ? { high: b.rank >= cut, score: b.pos } : null;
 			}
 		};
 	}

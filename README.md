@@ -349,12 +349,24 @@ returns to the config). There's no Display menu: the tool's config decides the l
 [`tools.ts`](src/lib/prioritization/tools.ts). A 2×2 type only needs `toMatrix()`; a type drawn differently
 gets its own `renderer` value and component in `ToolPage.svelte`. Nothing in views changes.
 
-**How a 2×2 is drawn.** Each issue is a one-line card: epic color bar, title, status dot (plus the status
-name when the card is wide enough; the full title and both axis values are in the tooltip). Inside each
-quadrant, cards sit on a grid by their axis values: higher x further right, higher y further up (flipped
-for an inverted axis). Only positions that have issues get a row or column; a numeric axis with more than
-4 distinct values in a quadrant is merged into 4 ranges. About 12 cards fit per column on a 900 px tall
-screen before a quadrant scrolls.
+**How it's drawn: a sticky-note canvas.** When both axes are option fields (Priority × Effort), the
+board is one plane with a faint band for each option: a row per y option (highest on top) and a column
+per x option (least effort on the left), with the quadrants as tinted regions of whole bands on top. Each
+issue is a sticky note in the cell of its two values: the full title (up to 4 lines, 15 px), epic color,
+reference, status dot and assignees. About 20 notes fit on a 1080p screen without scrolling.
+
+- **Drag a note anywhere.** It follows the mouse, the cell under it and its row and column labels light
+  up, and on drop it snaps into that cell and the changed values are saved to GitLab at once (like any
+  edit: optimistic, rolled back with a message if GitLab refuses, `Ctrl/⌘ Z` undoes). `Esc` or dropping
+  outside the plane cancels. A note that moved pulses once so everyone sees where it went.
+- **`Alt+↑/↓`** moves the selected note one priority up or down, **`Alt+←/→`** to less or more effort.
+- **Double-click empty space** in a cell for a blank note: type a title, `Enter` creates the issue in GitLab
+  with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several teams, a picker on the
+  note chooses the project (it remembers the last one).
+- Read-only screens (the kiosk without `KIOSK_EDIT`) can't drag or create; a field that can't be edited
+  turns dragging off. A matrix with a number or date axis has no fixed values to snap to and is drawn as
+  the 2×2 quadrant board instead, with one-line cards. Logic: [`src/lib/query/canvas.ts`](src/lib/query/canvas.ts),
+  drawing: [`StickyCanvas.svelte`](src/lib/components/StickyCanvas.svelte).
 
 **Older matrix views.** Views used to have a Matrix layout. A personal view or share link that still has it
 opens as a list with a notice pointing to Prioritization; saving the view clears the notice.

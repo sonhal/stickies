@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { registry, selectField, item, opt } from '$lib/testing/factory';
+import { placeItems, resolveAxis } from './matrix';
+import { canvasGrid, cellKey, groupByCell, moveWrites, neighbourBand } from './canvas';
+import type { AxisConfig } from './types';
+import type { FieldDef } from '$lib/fields/types';
+
+// GitLab's order is the ranking: first option = highest (the default rank direction)
+const priority = selectField('custom:p', 'Priority', ['Critical', 'High', 'Medium', 'Low']);
+const effort = selectField('custom:e', 'Effort', ['Large', 'Medium', 'Small']);
+const id = (f: FieldDef, label: string) => f.options!.find((o) => o.label === label)!.id;
+
+function axes(xc: Partial<AxisConfig> = {}, yc: Partial<AxisConfig> = {}, fields: FieldDef[] = [priority, effort]) {
+	const ctx = { reg: registry(fields), fieldSettings: [], defaultDirection: 'firstHighest' as const };
+	return {
+		x: resolveAxis({ field: { name: 'Effort' }, ...xc }, ctx, []),
+		y: resolveAxis({ field: { name: 'Priority' }, ...yc }, ctx, [])
+	};
+}
+
+const note = (p: string, e: string, extra = {}) =>
+	item({ 'custom:p': opt(id(priority, p)), 'custom:e': opt(id(effort, e)) }, extra);
+
+describe('axis bands', () => {
+	it('lists one band per option, lowest first, with the half each is in', () => {
+		const { x, y } = axes();
+		expect(y.bands!.map((b) => [b.label, b.high])).toEqual([
+			['Low', false],
+			['Medium', false],
+			['High', true],
+			['Critical', true]
+		]);
+		// odd middle goes high, like the quadrants
+		expect(x.bands!.map((b) => [b.label, b.high])).toEqual([
+			['Small', false],
+			['Medium', true],
+			['Large', true]
+		]);
+	});
+
+	it('knows which band an item is in', () => {
+		const { x, y } = axes();
+		const it = note('High', 'Small');
+		expect(y.bandOf(it)).toBe(id(priority, 'High'));
+		expect(x.bandOf(it)).toBe(id(effort, 'Small'));
+		expect(y.bandOf(item({}))).toBeNull();
+	});
+
+	it('has no bands for number and date axes', () => {
+		const ctx = { reg: registry([]), fieldSettings: [], defaultDirection: 'firstHighest' as const };
+		expect(resolveAxis({ field: { field: 'native:weight' } }, ctx, []).bands).toBeNull();
+		expect(resolveAxis({ field: { field: 'native:dueDate' } }, ctx, []).bands).toBeNull();
+	});
+});
+
+describe('canvasGrid', () => {
+	it('puts small effort on the left and high priority on top', () => {
+		const { x, y } = axes();
+		const g = canvasGrid(x, y)!;
+		expect(g.cols.map((b) => b.label)).toEqual(['Small', 'Medium', 'Large']);
+		expect(g.rows.map((b) => b.label)).toEqual(['Critical', 'High', 'Medium', 'Low']);
+	});
+
+	it('makes each quadrant a region of whole bands', () => {
+		const { x, y } = axes();
+		const regions = Object.fromEntries(canvasGrid(x, y)!.regions.map((r) => [r.key, [r.rows, r.cols]]));
+		expect(regions).toEqual({
+			lowHigh: [[0, 2], [0, 1]], // quick wins: Critical–High × Small
+			highHigh: [[0, 2], [1, 3]],
+			lowLow: [[2, 4], [0, 1]],
+			highLow: [[2, 4], [1, 3]]
+		});
+	});
+
+	it('flips inverted axes', () => {
+		const { x, y } = axes({ invert: true }, { invert: true });
+		const g = canvasGrid(x, y)!;
+		expect(g.cols.map((b) => b.label)).toEqual(['Large', 'Medium', 'Small']);
+		expect(g.rows.map((b) => b.label)).toEqual(['Low', 'Medium', 'High', 'Critical']);
+		expect(g.regions.find((r) => r.key === 'lowHigh')).toEqual({ key: 'lowHigh', rows: [2, 4], cols: [2, 3] });
+	});
+
+	it('leaves out quadrants an axis has no half for', () => {
+		const one = selectField('custom:e', 'Effort', ['Only']);
+		const { x, y } = axes({}, {}, [priority, one]);
+		expect(canvasGrid(x, y)!.regions.map((r) => r.key).sort()).toEqual(['highHigh', 'highLow']);
+	});
+
+	it('is null when an axis has no bands', () => {
+		const { y } = axes();
+		const ctx = { reg: registry([]), fieldSettings: [], defaultDirection: 'firstHighest' as const };
+		expect(canvasGrid(resolveAxis({ field: { field: 'native:weight' } }, ctx, []), y)).toBeNull();
+		expect(canvasGrid(resolveAxis({ field: { name: 'Gone' } }, ctx, []), y)).toBeNull();
+	});
+});
+
+describe('groupByCell', () => {
+	it('puts each placed item in the cell of its two values, keeping order', () => {
+		const { x, y } = axes();
+		const a = note('High', 'Small', { iid: 1 });
+		const b = note('High', 'Small', { iid: 2 });
+		const c = note('Low', 'Large', { iid: 3 });
+		const cells = groupByCell(placeItems([a, b, c], x, y).placed, x, y);
+		expect(cells.get(cellKey(id(effort, 'Small'), id(priority, 'High')))!.map((p) => p.item.iid)).toEqual([1, 2]);
+		expect(cells.get(cellKey(id(effort, 'Large'), id(priority, 'Low')))!.map((p) => p.item.iid)).toEqual([3]);
+		expect(cells.size).toBe(2);
+	});
+});
+
+describe('moveWrites', () => {
+	it('writes only the axes whose band changes', () => {
+		const { x, y } = axes();
+		const it = note('Low', 'Large');
+		expect(moveWrites(it, x, y, { x: id(effort, 'Small'), y: id(priority, 'Critical') })).toEqual({
+			writes: [
+				{ key: 'custom:e', value: id(effort, 'Small') },
+				{ key: 'custom:p', value: id(priority, 'Critical') }
+			]
+		});
+		expect(moveWrites(it, x, y, { x: id(effort, 'Large'), y: id(priority, 'High') })).toEqual({
+			writes: [{ key: 'custom:p', value: id(priority, 'High') }]
+		});
+		expect(moveWrites(it, x, y, { x: id(effort, 'Large'), y: id(priority, 'Low') })).toEqual({ writes: [] });
+	});
+
+	it('refuses a field that cannot be edited', () => {
+		const locked = selectField('custom:p', 'Priority', ['Critical', 'High', 'Medium', 'Low'], { editable: false });
+		const { x, y } = axes({}, {}, [locked, effort]);
+		const res = moveWrites(note('Low', 'Large'), x, y, { x: id(effort, 'Large'), y: id(priority, 'High') });
+		expect(res).toEqual({ error: "Priority can't be changed from the board" });
+	});
+
+	it('swaps the shown option on a multi-select axis, keeping the others', () => {
+		const tags = selectField('custom:t', 'Priority', ['Critical', 'High', 'Medium', 'Low'], { kind: 'multiSelect' });
+		const { x, y } = axes({}, {}, [tags, effort]);
+		const t = (l: string) => tags.options!.find((o) => o.label === l)!.id;
+		const it = item({ 'custom:t': { kind: 'options', ids: [t('Low'), t('High')] }, 'custom:e': opt(id(effort, 'Small')) });
+		// shown by its highest option (High); dropped on Critical
+		expect(moveWrites(it, x, y, { x: id(effort, 'Small'), y: t('Critical') })).toEqual({
+			writes: [{ key: 'custom:t', value: [t('Low'), t('Critical')] }]
+		});
+	});
+});
+
+describe('neighbourBand', () => {
+	it('steps one band on screen and stops at the edges', () => {
+		const { x, y } = axes();
+		const g = canvasGrid(x, y)!;
+		expect(neighbourBand(g, 'x', id(effort, 'Small'), 1)).toBe(id(effort, 'Medium'));
+		expect(neighbourBand(g, 'x', id(effort, 'Small'), -1)).toBeNull();
+		// down the screen = lower priority
+		expect(neighbourBand(g, 'y', id(priority, 'Critical'), 1)).toBe(id(priority, 'High'));
+		expect(neighbourBand(g, 'y', id(priority, 'Critical'), -1)).toBeNull();
+		expect(neighbourBand(g, 'y', 'unknown', 1)).toBeNull();
+	});
+});

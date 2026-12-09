@@ -25,9 +25,11 @@
 		 * whenever the countdown restarts, and the pause/play control.
 		 */
 		cycle?: { seconds: number; paused: boolean; run: number; ontoggle: () => void } | null;
+		/** How to change the board, shown under the start button (e.g. drag notes, double-click to add) */
+		howTo?: string;
 	}
 
-	let { issue, slot, epicTitle, quadrantName, firstQuadrant, facts, position, total, onprev, onnext, onclose, children, cycle = null }: Props =
+	let { issue, slot, epicTitle, quadrantName, firstQuadrant, facts, position, total, onprev, onnext, onclose, children, cycle = null, howTo = '' }: Props =
 		$props();
 </script>
 
@@ -98,7 +100,8 @@
 			<p>Walk through the board one issue at a time, starting with <strong>{firstQuadrant}</strong>.</p>
 			<button class="primary" onclick={onnext} disabled={total === 0}>Start</button>
 			<p class="hint">
-				Use ← → to move, Esc to close. Or click any dot.
+				Use ← → to move, Esc to close. Or click any note.
+				{#if howTo}{howTo}{/if}
 				{#if cycle?.paused}Auto-cycle is paused: pick an issue or press ▶ to carry on.{/if}
 			</p>
 		</div>

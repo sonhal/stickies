@@ -51,6 +51,8 @@ export const SHORTCUTS: Shortcut[] = [
 	{ group: 'Matrix', label: 'Next issue in the walk-through', keys: ['→', 'J'], context: 'matrix' },
 	{ group: 'Matrix', label: 'Previous issue in the walk-through', keys: ['←', 'K'], context: 'matrix' },
 	{ group: 'Matrix', label: 'Pause or resume auto-cycle', note: 'with ?cycle in the URL', keys: ['Space'], context: 'matrix' },
+	{ group: 'Matrix', label: 'Move the note one priority up / down', keys: ['Alt+↑', 'Alt+↓'], context: 'matrix', write: true },
+	{ group: 'Matrix', label: 'Move the note to less / more effort', keys: ['Alt+←', 'Alt+→'], context: 'matrix', write: true },
 
 	{ group: 'General', label: 'Command palette', keys: ['Mod+K'], context: 'global' },
 	{ group: 'General', label: 'Keyboard shortcuts', keys: ['?'], context: 'global' },

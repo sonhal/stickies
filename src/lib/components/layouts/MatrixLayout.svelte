@@ -12,6 +12,11 @@
 	import type { MatrixConfig, ViewDefinition } from '$lib/query/types';
 	import type { WorkItem } from '$lib/fields/types';
 	import QuadrantBoard from '$lib/components/QuadrantBoard.svelte';
+	import StickyCanvas from '$lib/components/StickyCanvas.svelte';
+	import { canvasGrid, moveWrites, neighbourBand } from '$lib/query/canvas';
+	import { prefillToWrite } from '$lib/query/edit';
+	import { appliesTo } from '$lib/fields/registry';
+	import type { WriteValue } from '$lib/fields/apply';
 	import Legend from '$lib/components/Legend.svelte';
 	import IssueDetails from '$lib/components/IssueDetails.svelte';
 	import IssueTable from '$lib/components/IssueTable.svelte';
@@ -44,6 +49,8 @@
 	const walkOrder = $derived(walkOrderOf(matrix));
 	const placement = $derived(placeItems(items, x, y));
 	const byQuadrant = $derived(groupByQuadrant(placement.placed));
+	/** Option axes (Priority × Effort): the sticky canvas. A number or date axis: the quadrant board. */
+	const grid = $derived(canvasGrid(x, y));
 	const notices = $derived([x.problem, y.problem, x.warning, y.warning].filter((n): n is string => !!n));
 
 	// ---- Epic focus (legend) ---------------------------------------------------------------
@@ -78,6 +85,91 @@
 		if (!u) return '';
 		return u.missing.map((m) => `No ${(m === 'x' ? x : y).field?.name ?? (m === 'x' ? x : y).title}`).join(', ');
 	};
+
+	// ---- Moving and creating notes on the canvas ----------------------------------------------------
+	const ISSUE_TYPE = $derived(board.reg.types.find((t) => t.name.toLowerCase() === 'issue')?.name ?? 'Issue');
+	const canMove = $derived(!ui.readOnly && !!x.field?.editable && !!y.field?.editable);
+	const canCreate = $derived(
+		canMove && board.reg.projects.length > 0 && appliesTo(x.field!, ISSUE_TYPE) && appliesTo(y.field!, ISSUE_TYPE)
+	);
+	/** The team the last note was created in: the next one starts there too */
+	let lastProjectId = $state('');
+	const defaultProjectId = $derived(ui.createDefaults.projectId ?? (lastProjectId || board.reg.projects[0]?.id || ''));
+	let landedId = $state<string | null>(null);
+	let landedTimer: ReturnType<typeof setTimeout> | undefined;
+	let announce = $state('');
+
+	function land(id: string) {
+		landedId = null;
+		clearTimeout(landedTimer);
+		// a frame apart, so the pulse restarts when the same note lands twice in a row
+		requestAnimationFrame(() => {
+			landedId = id;
+			landedTimer = setTimeout(() => (landedId = null), 1500);
+		});
+	}
+
+	const bandLabel = (axis: typeof x, id: string) => axis.bands?.find((b) => b.id === id)?.label ?? '';
+
+	/** A note dropped (or moved with Alt+arrows) into the cell `to`: write what changed to GitLab. */
+	async function moveNote(item: WorkItem, to: { x: string; y: string }) {
+		const res = moveWrites(item, x, y, to);
+		if ('error' in res) return ui.toast(res.error, 'error');
+		if (!res.writes.length) return;
+		land(item.id);
+		const results = await Promise.all(res.writes.map((w) => board.update(item.id, w.key, w.value)));
+		if (results.every(Boolean)) {
+			announce = `Moved ${item.ref} to ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
+		}
+	}
+
+	/** A note typed on the canvas: an issue with the cell's values (and the page's, e.g. ?epic=). */
+	async function createNote(to: { x: string; y: string }, title: string, projectId: string): Promise<WorkItem | null> {
+		const values: Record<string, WriteValue> = {};
+		for (const [k, raw] of Object.entries(ui.createDefaults.values ?? {})) {
+			const f = board.field(k as FieldKey);
+			if (!f || !raw || ['native:parent', 'native:project', 'native:type'].includes(k) || !appliesTo(f, ISSUE_TYPE)) continue;
+			const v = prefillToWrite(f, raw);
+			if (v !== null) values[k] = v;
+		}
+		values[x.field!.key] = x.field!.kind === 'multiSelect' ? [to.x] : to.x;
+		values[y.field!.key] = y.field!.kind === 'multiSelect' ? [to.y] : to.y;
+		const parent = ui.createDefaults.parentId;
+		const item = await board.create({
+			title,
+			projectId,
+			type: ISSUE_TYPE,
+			parentId: parent && board.parentChoices(ISSUE_TYPE).some((o) => o.id === parent) ? parent : null,
+			values
+		});
+		if (item) {
+			lastProjectId = projectId;
+			pick(item.id);
+			land(item.id);
+			announce = `Created ${item.ref}`;
+		}
+		return item;
+	}
+
+	/** Alt+arrows: move the selected note one band, in the direction of the arrow on screen. */
+	function nudge(key: string): boolean {
+		if (!grid || !canMove || !selected) return false;
+		const xb = x.bandOf(selected);
+		const yb = y.bandOf(selected);
+		if (!xb || !yb) return false;
+		const to = { x: xb, y: yb };
+		if (key === 'ArrowLeft' || key === 'ArrowRight') {
+			const n = neighbourBand(grid, 'x', xb, key === 'ArrowRight' ? 1 : -1);
+			if (!n) return true; // at the edge: still ours, not the browser's Back
+			to.x = n;
+		} else {
+			const n = neighbourBand(grid, 'y', yb, key === 'ArrowDown' ? 1 : -1);
+			if (!n) return true;
+			to.y = n;
+		}
+		moveNote(selected, to);
+		return true;
+	}
 
 	// ---- Walk-through: the quadrants in the tool type's walk order, then triage -----------------
 	const walk = $derived(
@@ -167,6 +259,10 @@
 		const el = e.target as HTMLElement | null;
 		if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable)) return;
 		if (el?.closest('[role="dialog"]')) return;
+		if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.startsWith('Arrow')) {
+			if (nudge(e.key)) e.preventDefault();
+			return;
+		}
 		if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
 		if (e.key === ' ' && cycleSeconds) {
 			// Also keeps Space from "clicking" the focused card.
@@ -209,19 +305,42 @@
 
 <div class="matrix">
 	<div class="primary">
-		<QuadrantBoard
-			label={matrix.label}
-			placed={placement.placed}
-			{x}
-			{y}
-			{quadrants}
-			{slotFor}
-			{epicTitle}
-			{statusOf}
-			{isActive}
-			{selectedId}
-			onselect={(i) => pick(i.id)}
-		/>
+		{#if grid}
+			<StickyCanvas
+				label={matrix.label}
+				{grid}
+				placed={placement.placed}
+				{x}
+				{y}
+				{quadrants}
+				{slotFor}
+				{epicTitle}
+				{statusOf}
+				{isActive}
+				{selectedId}
+				{landedId}
+				onselect={(i) => pick(i.id)}
+				onmove={canMove ? moveNote : undefined}
+				oncreate={canCreate ? createNote : undefined}
+				projects={board.reg.projects}
+				{defaultProjectId}
+			/>
+		{:else}
+			<QuadrantBoard
+				label={matrix.label}
+				placed={placement.placed}
+				{x}
+				{y}
+				{quadrants}
+				{slotFor}
+				{epicTitle}
+				{statusOf}
+				{isActive}
+				{selectedId}
+				onselect={(i) => pick(i.id)}
+			/>
+		{/if}
+		<p class="visually-hidden" aria-live="polite">{announce}</p>
 	</div>
 
 	<aside class="side">
@@ -238,6 +357,9 @@
 			onnext={() => step(1)}
 			onclose={() => pick(null)}
 			{cycle}
+			howTo={grid && canMove
+				? `Drag a note to change its ${y.title.toLowerCase()} and ${x.title.toLowerCase()}${canCreate ? '; double-click empty space to add one' : ''}.`
+				: ''}
 		>
 			{#if selected && !ui.readOnly}
 				<dl class="edit-facts">
