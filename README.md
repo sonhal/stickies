@@ -353,7 +353,8 @@ gets its own `renderer` value and component in `ToolPage.svelte`. Nothing in vie
 board is one plane with a faint band for each option: a row per y option (highest on top) and a column
 per x option (least effort on the left), with the quadrants as tinted regions of whole bands on top. Each
 issue is a sticky note in the cell of its two values: the full title (up to 4 lines, 15 px), epic color,
-reference, status dot and assignees. About 20 notes fit on a 1080p screen without scrolling.
+reference, status dot and assignees. With four efforts × four priorities, about 20 notes fit on a 1080p screen
+with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar shown the last row scrolls a little.
 
 - **Drag a note anywhere.** It follows the mouse, the cell under it and its row and column labels light
   up, and on drop it snaps into that cell and the changed values are saved to GitLab at once (like any

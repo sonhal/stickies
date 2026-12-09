@@ -446,7 +446,8 @@
 		margin: 4px;
 		padding: 8px 10px;
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr));
+		/* two notes side by side in a cell from ~290px (four effort columns on a 1080p TV) */
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
 		align-content: start;
 		gap: 10px;
 		border-radius: calc(var(--radius) - 2px);
@@ -508,7 +509,7 @@
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
-		min-height: 88px;
+		min-height: 76px;
 		padding: 9px 12px 8px;
 		container-type: inline-size;
 		text-align: left;
@@ -647,7 +648,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		min-height: 88px;
+		min-height: 76px;
 		padding: 9px 12px 8px;
 		background: var(--surface-2);
 		border: 1.5px dashed var(--text-muted);

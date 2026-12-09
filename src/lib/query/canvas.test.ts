@@ -72,6 +72,20 @@ describe('canvasGrid', () => {
 		});
 	});
 
+	it('splits four efforts two and two: Small–Medium small, Large–X-Large large', () => {
+		const four = selectField('custom:e', 'Effort', ['X-Large', 'Large', 'Medium', 'Small']);
+		const { x, y } = axes({}, {}, [priority, four]);
+		const g = canvasGrid(x, y)!;
+		expect(g.cols.map((b) => [b.label, b.high])).toEqual([
+			['Small', false],
+			['Medium', false],
+			['Large', true],
+			['X-Large', true]
+		]);
+		expect(g.regions.find((r) => r.key === 'lowHigh')!.cols).toEqual([0, 2]);
+		expect(g.regions.find((r) => r.key === 'highHigh')!.cols).toEqual([2, 4]);
+	});
+
 	it('flips inverted axes', () => {
 		const { x, y } = axes({ invert: true }, { invert: true });
 		const g = canvasGrid(x, y)!;
