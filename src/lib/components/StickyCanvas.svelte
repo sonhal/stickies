@@ -419,12 +419,14 @@
 	}
 	.region header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 8px;
+		gap: 0 8px;
 	}
 	.region h2 {
 		margin: 0;
 		font-size: 17px;
+		white-space: nowrap;
 	}
 	.region .count {
 		font-size: 15px;
