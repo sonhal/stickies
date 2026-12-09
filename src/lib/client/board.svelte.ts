@@ -5,7 +5,7 @@
 import { getContext, setContext } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { applyWrite, currentWriteValue, type WriteField, type WriteValue } from '$lib/fields/apply';
-import { EpicColors } from '$lib/colors';
+import { EpicColors, slotVar } from '$lib/colors';
 import { withEpics } from '$lib/fields/epic';
 import { canParent, formatValue, optionById, resolveField, statusOption } from '$lib/fields/registry';
 import type { BoardData, FieldDef, FieldKey, FieldRegistry, OptionDef, WorkItem } from '$lib/fields/types';
@@ -444,6 +444,28 @@ export class BoardState {
 		}
 		return out;
 	}
+
+	/**
+	 * parentChoices for a picker: epics carry an "Epic" tag and their color (as in the sidebar), so
+	 * they stand out among issues and can be found by typing "epic".
+	 */
+	parentPicks(childType: string, keep?: string | null, projectId?: string | null): ParentPick[] {
+		return this.parentChoices(childType, keep, projectId).map((o) => {
+			const i = this.byId.get(o.id);
+			const epic = !!i && i.type.toLowerCase() === 'epic';
+			return { id: o.id, label: o.label, hint: o.hint, ...(epic && { badge: i.type, color: slotVar(this.colors.slotFor(i)) }) };
+		});
+	}
+}
+
+/** One parent in a picker (the shape of OptionPicker's PickOption) */
+export interface ParentPick {
+	id: string;
+	label: string;
+	hint?: string;
+	badge?: string;
+	/** A CSS color: the epic's swatch */
+	color?: string;
 }
 
 const KEY = Symbol('board');

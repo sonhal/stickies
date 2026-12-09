@@ -337,4 +337,16 @@ describe('BoardState.parentChoices', () => {
 		// With no project (e.g. an epic being created) it is open-then-closed, A–Z
 		expect(b.parentChoices('Task').map((o) => o.label)).toEqual(['Alpha', 'Beta', 'Zeta', 'Aardvark']);
 	});
+
+	it('parentPicks tags epics with their type and swatch color, and leaves issues plain', () => {
+		const epic = item({}, { type: 'Epic', title: 'Payments', projectId: null });
+		const issue = item({}, { title: 'Checkout', parentId: epic.id });
+		const b = boardOf([epic, issue]);
+		const [e] = b.parentPicks('Issue');
+		expect(e).toMatchObject({ id: epic.id, badge: 'Epic' });
+		expect(e.color).toMatch(/^var\(--/);
+		const [i] = b.parentPicks('Task');
+		expect(i.badge).toBeUndefined();
+		expect(i.color).toBeUndefined();
+	});
 });

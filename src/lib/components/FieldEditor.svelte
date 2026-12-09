@@ -56,9 +56,8 @@
 		if (field.key === 'native:parent') {
 			// Only parents GitLab allows for this type (an issue under an epic, a task under an issue)
 			return board
-				.parentChoices(item.type, item.parentId, item.projectId)
-				.filter((o) => o.id !== item.id && board.byId.get(o.id)?.parentId !== item.id)
-				.map((o) => ({ id: o.id, label: o.label, hint: o.hint }));
+				.parentPicks(item.type, item.parentId, item.projectId)
+				.filter((o) => o.id !== item.id && board.byId.get(o.id)?.parentId !== item.id);
 		}
 		return orderedOptions(field).map((o) => {
 			const scope = field.key === 'native:labels' ? labelScope(o.label) : null;

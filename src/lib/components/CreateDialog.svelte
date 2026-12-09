@@ -52,7 +52,7 @@
 	// GitLab's hierarchy decides the possible parents: an epic or issue under an epic, a task under an issue.
 	// Open parents in the chosen project come first. A group can have thousands, hence a searchable
 	// picker rather than a <select>.
-	const parentOptions = $derived(parentField ? board.parentChoices(type, initial.parentId, isEpic ? null : projectId) : []);
+	const parentOptions = $derived(parentField ? board.parentPicks(type, initial.parentId, isEpic ? null : projectId) : []);
 	const parentPicked = $derived(parentOptions.find((o) => o.id === parentId));
 	let parentOpen = $state(false);
 	let parentButton: HTMLButtonElement | undefined = $state();
@@ -206,6 +206,9 @@
 					aria-expanded={parentOpen}
 					onclick={() => (parentOpen = !parentOpen)}
 				>
+					{#if parentPicked?.badge}<span class="badge"
+							>{#if parentPicked.color}<span class="dot" style="background: {parentPicked.color}"></span>{/if}{parentPicked.badge}</span
+						>{/if}
 					<span id="create-parent-value" class="picked">{parentPicked?.label ?? 'No parent'}</span>
 					{#if parentPicked?.hint}<span class="muted">{parentPicked.hint}</span>{/if}
 				</button>
@@ -333,6 +336,24 @@
 		border: 1px solid var(--border);
 		border-radius: 8px;
 		background: var(--surface-1);
+	}
+	.badge {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 0 6px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 17px;
+		color: var(--text-secondary);
+	}
+	.dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
 	}
 	.picked {
 		min-width: 0;
