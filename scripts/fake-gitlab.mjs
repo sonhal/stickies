@@ -398,9 +398,9 @@ function addStatusNote(itemId, statusId, at = new Date().toISOString()) {
 	n.userPermissions = { adminNote: false };
 }
 {
-	// Status history for what's in progress: started 0.5 to ~11 weeks ago, so the tally marks vary.
+	// Status history for what's in progress: started 0.5 to ~19 weeks ago, so the tally marks vary.
 	// One goes In progress → Blocked (same category: its clock keeps running); one went back to To do once.
-	const WEEKS = [0.5, 11.3, 2.5, 1.2, 4.2, 7.1, 9.5, 5.3];
+	const WEEKS = [0.5, 19.4, 2.5, 1.2, 4.2, 7.1, 9.5, 5.3];
 	const doing = [...items.values()].filter((r) => r.state === 'OPEN' && statuses.get(r._.status)?.category === 'IN_PROGRESS');
 	for (const [n, r] of doing.entries()) {
 		const days = WEEKS[n % WEEKS.length] * 7;

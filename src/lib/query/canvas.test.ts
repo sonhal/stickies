@@ -292,10 +292,12 @@ describe('in progress tally', () => {
 		expect(tallyGroups(15)).toEqual({ groups: [5, 5, 5], more: false });
 		expect(tallyGroups(22)).toEqual({ groups: [5, 5, 5], more: true });
 	});
-	it('gets redder with age', () => {
+	it('gets redder with age, also past the marks cap, until half a year', () => {
 		expect(tallyHeat(1)).toBe(0);
-		expect(tallyHeat(5)).toBeCloseTo(4 / 9);
-		expect(tallyHeat(10)).toBe(1);
-		expect(tallyHeat(30)).toBe(1);
+		const h = [2, 4, 8, 15, 20, 25].map(tallyHeat);
+		h.reduce((a, b) => (expect(b).toBeGreaterThan(a), b));
+		expect(tallyHeat(15)).toBeLessThan(0.9);
+		expect(tallyHeat(26)).toBe(1);
+		expect(tallyHeat(60)).toBe(1);
 	});
 });

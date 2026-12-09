@@ -176,5 +176,11 @@ export function tallyGroups(weeks: number, max = 15): { groups: number[]; more: 
 	return { groups, more: weeks > max };
 }
 
-/** How red the n-th week's mark is, 0–1: the first is nearly neutral, from week 10 on fully red. */
-export const tallyHeat = (week: number) => Math.min(1, Math.max(0, week - 1) / 9);
+/** After this many weeks a tally is fully red: half a year, well past the marks' cap, so older still reads redder. */
+export const TALLY_RED_WEEKS = 26;
+
+/**
+ * How red a tally is after `weeks` weeks, 0–1. On a log curve: the first weeks move it most (1 week 0,
+ * 2 weeks ~0.2, 4 ~0.4, 8 ~0.65, 15 ~0.85), and it keeps creeping up past the 15-mark cap to 26 weeks.
+ */
+export const tallyHeat = (weeks: number) => (weeks <= 1 ? 0 : Math.min(1, Math.log(weeks) / Math.log(TALLY_RED_WEEKS)));

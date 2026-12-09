@@ -374,7 +374,8 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   `parkedStatus` out of the config for no box.
 - **How long it's been In progress.** A note whose status is in GitLab's *In progress* category carries
   tally marks: one per whole week, the fifth struck through the other four, at most three groups (then a
-  `+`). Each mark is redder than the one before, fully red from week ten, so work that has sat for a while
+  `+`). All of a note's marks share one colour that gets redder with age, fastest in the first weeks and still
+  creeping up after the marks stop at 15 (fully red at half a year), so work that has sat for a while
   stands out across the room. Moving between statuses in that category (In progress → In review, Blocked)
   keeps the clock running; leaving it (To do, Done) restarts it. Other notes have no marks, and a note under
   a week has none yet. GitLab keeps no "since" date on the status, so the board reads it from the item's
