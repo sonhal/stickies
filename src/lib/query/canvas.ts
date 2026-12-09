@@ -8,7 +8,7 @@
  * date axis is drawn by the quadrant board instead.
  */
 import type { WriteValue } from '$lib/fields/apply';
-import type { FieldKey, WorkItem } from '$lib/fields/types';
+import type { FieldDef, FieldKey, OptionDef, WorkItem } from '$lib/fields/types';
 import { dropWrite } from './board';
 import type { AxisBand, Placed, ResolvedAxis } from './matrix';
 import type { QuadrantKey } from './types';
@@ -101,4 +101,22 @@ export function neighbourBand(grid: CanvasGrid, axis: 'x' | 'y', current: string
 	const i = bands.findIndex((b) => b.id === current);
 	if (i === -1) return null;
 	return bands[i + delta]?.id ?? null;
+}
+
+// ---- Parked ----------------------------------------------------------------------------------------
+
+/** The status option called `name` (case and spaces ignored), or null if GitLab has none. */
+export function statusNamed(statusField: FieldDef | null, name: string | undefined): OptionDef | null {
+	if (!statusField || !name?.trim()) return null;
+	const want = name.trim().toLowerCase();
+	return statusField.options?.find((o) => o.label.trim().toLowerCase() === want) ?? null;
+}
+
+/**
+ * The status an issue gets when it is unparked: the first "to do" status that isn't the parked one,
+ * else the first triage one. null when there is neither.
+ */
+export function unparkStatus(statusField: FieldDef | null, parkedId: string): OptionDef | null {
+	const opts = (statusField?.options ?? []).filter((o) => o.id !== parkedId);
+	return opts.find((o) => o.category === 'toDo') ?? opts.find((o) => o.category === 'triage') ?? null;
 }

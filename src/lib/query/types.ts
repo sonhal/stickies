@@ -110,6 +110,11 @@ export interface MatrixConfig {
 	label?: string;
 	/** Walk-through order of the quadrants, set by the tool type. Default: high-high first. */
 	walkOrder?: QuadrantKey[];
+	/**
+	 * Name of the status for work put aside for now (e.g. "Parked"). Items with it leave the plane
+	 * and are listed in a Parked box beside it; dropping a note on the box sets this status.
+	 */
+	parkedStatus?: string;
 }
 
 export interface ViewScope {

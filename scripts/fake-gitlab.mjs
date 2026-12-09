@@ -44,6 +44,11 @@ group.customFields.nodes
 	.find((f) => f.name === 'Effort')
 	.selectOptions.unshift({ id: 'gid://gitlab/Issuables::CustomFieldSelectOption/84', value: 'X-Large' });
 
+// "Parked": a custom status in the To do category (open), for work put aside for now. The
+// prioritization board lists it in its own box, off the canvas.
+for (const t of group.workItemTypes.nodes.filter((t) => t.name === 'Issue'))
+	for (const d of t.widgetDefinitions ?? [])
+		d.allowedStatuses?.push({ id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/32', name: 'Parked', color: '#8a6d3b', category: 'TO_DO' });
 const users = Object.fromEntries(group.groupMembers.nodes.map((m) => [m.user.id, m.user]));
 const statuses = new Map();
 for (const t of group.workItemTypes.nodes)
@@ -70,7 +75,8 @@ const S = {
 	doing: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/2',
 	done: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/3',
 	wont: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/4',
-	blocked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/31'
+	blocked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/31',
+	parked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/32'
 };
 const PRIO = fieldsById['gid://gitlab/Issuables::CustomField/7'];
 const EFFORT = fieldsById['gid://gitlab/Issuables::CustomField/8'];
@@ -139,7 +145,11 @@ const issues = [
 	['acme/platform/web', 'Dark mode for the settings page', null, 'Low', 'Small', S.todo, 1],
 	['acme/platform/web', 'Upgrade the charting library', null, 'Medium', null, S.triage, 2],
 	['acme/platform/api', 'Slow query on the audit log', null, null, null, S.triage, null],
-	['acme/platform/data', 'Saved search alerts', null, 'Medium', 'Medium', S.todo, null]
+	['acme/platform/data', 'Saved search alerts', null, 'Medium', 'Medium', S.todo, null],
+	// Parked for now: off the canvas, listed in the board's Parked box
+	['acme/platform/web', 'Offline mode for the mobile web app', E2, 'Medium', 'X-Large', S.parked, 8],
+	['acme/platform/api', 'GraphQL subscriptions for order updates', E1, 'Low', 'Large', S.parked, 5],
+	['acme/platform/data', 'Move reporting to a columnar warehouse', E4, 'High', 'X-Large', S.parked, 13]
 ];
 issues.forEach(([path, title, parent, prio, effort, status, weight], i) => {
 	makeItem({

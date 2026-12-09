@@ -41,6 +41,8 @@ export const prioritizationTools = defineTools([
 		description: 'Quick wins top-left: high priority, small effort.',
 		filter: and(notEpics, notClosed),
 		value: { field: { name: 'Priority' }, split: 'half', title: 'Priority' },
-		effort: { field: { name: 'Effort' }, split: 'half' }
+		effort: { field: { name: 'Effort' }, split: 'half' },
+		// A status in GitLab (To do category): parked issues leave the matrix for the Parked box
+		parkedStatus: 'Parked'
 	}
 ]);

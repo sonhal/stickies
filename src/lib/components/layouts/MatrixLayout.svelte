@@ -13,7 +13,9 @@
 	import type { WorkItem } from '$lib/fields/types';
 	import QuadrantBoard from '$lib/components/QuadrantBoard.svelte';
 	import StickyCanvas from '$lib/components/StickyCanvas.svelte';
-	import { canvasGrid, moveWrites, neighbourBand } from '$lib/query/canvas';
+	import { canvasGrid, moveWrites, neighbourBand, statusNamed, unparkStatus } from '$lib/query/canvas';
+	import ParkedBox from '$lib/components/ParkedBox.svelte';
+	import { NoteDrag, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
 	import { prefillToWrite } from '$lib/query/edit';
 	import { appliesTo } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
@@ -43,11 +45,26 @@
 	const DEFAULT_MATRIX: MatrixConfig = { x: { field: { field: 'native:weight' } }, y: { field: { field: 'native:status' } } };
 	const matrix = $derived(view.matrix ?? DEFAULT_MATRIX);
 	const ctx = $derived(board.rankContext(view));
-	const x = $derived(resolveAxis(matrix.x, ctx, items));
-	const y = $derived(resolveAxis(matrix.y, ctx, items));
+
+	// ---- Parked: a status (matrix.parkedStatus) whose issues leave the matrix for the Parked box ----
+	const statusField = $derived(board.field('native:status') ?? null);
+	const parkedOpt = $derived(statusNamed(statusField, matrix.parkedStatus));
+	const parkedItems = $derived(
+		parkedOpt ? items.filter((i) => i.values['native:status']?.kind === 'option' && i.values['native:status'].id === parkedOpt.id) : []
+	);
+	/** What the matrix itself shows: everything but the parked issues */
+	const boardItems = $derived(parkedItems.length ? items.filter((i) => !parkedItems.includes(i)) : items);
+	const parkedProblem = $derived(
+		!matrix.parkedStatus || parkedOpt
+			? null
+			: `There is no "${matrix.parkedStatus}" status in GitLab yet. Add it to the group's statuses (in the To do category) to park issues here.`
+	);
+
+	const x = $derived(resolveAxis(matrix.x, ctx, boardItems));
+	const y = $derived(resolveAxis(matrix.y, ctx, boardItems));
 	const quadrants = $derived(quadrantsOf(matrix));
 	const walkOrder = $derived(walkOrderOf(matrix));
-	const placement = $derived(placeItems(items, x, y));
+	const placement = $derived(placeItems(boardItems, x, y));
 	const byQuadrant = $derived(groupByQuadrant(placement.placed));
 	/** Option axes (Priority × Effort): the sticky canvas. A number or date axis: the quadrant board. */
 	const grid = $derived(canvasGrid(x, y));
@@ -151,9 +168,45 @@
 		return item;
 	}
 
+	// ---- Parking and unparking ------------------------------------------------------------------------
+	const canPark = $derived(canMove && !!parkedOpt && !!statusField?.editable);
+	const isParked = (i: WorkItem) => !!parkedOpt && i.values['native:status']?.kind === 'option' && i.values['native:status'].id === parkedOpt.id;
+
+	/** A note dropped on the Parked box: its status becomes the parked one. */
+	async function park(item: WorkItem) {
+		if (!parkedOpt || isParked(item)) return;
+		land(item.id);
+		if (await board.update(item.id, 'native:status', parkedOpt.id)) announce = `Parked ${item.ref}`;
+	}
+
+	/** A parked card dropped on a cell: back to "to do", with that cell's values. */
+	async function unpark(item: WorkItem, to: { x: string; y: string }) {
+		const status = parkedOpt && statusField ? unparkStatus(statusField, parkedOpt.id) : null;
+		if (!status) return ui.toast('There is no "to do" status to give it', 'error');
+		const res = moveWrites(item, x, y, to);
+		if ('error' in res) return ui.toast(res.error, 'error');
+		land(item.id);
+		const results = await Promise.all([
+			board.update(item.id, 'native:status', status.id),
+			...res.writes.map((w) => board.update(item.id, w.key, w.value))
+		]);
+		if (results.every(Boolean)) announce = `Unparked ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
+	}
+
+	function onDrop(id: string, from: DragSource, to: DropTarget) {
+		const item = board.byId.get(id);
+		if (!item) return;
+		if (to.kind === 'parked') {
+			if (from === 'canvas' && canPark) park(item);
+		} else if (from === 'parked') unpark(item, to);
+		else moveNote(item, to);
+	}
+
+	const dnd = new NoteDrag(onDrop);
+
 	/** Alt+arrows: move the selected note one band, in the direction of the arrow on screen. */
 	function nudge(key: string): boolean {
-		if (!grid || !canMove || !selected) return false;
+		if (!grid || !canMove || !selected || isParked(selected)) return false;
 		const xb = x.bandOf(selected);
 		const yb = y.bandOf(selected);
 		if (!xb || !yb) return false;
@@ -181,7 +234,8 @@
 	const selected = $derived(selectedId ? (board.byId.get(selectedId) ?? null) : null);
 	const selectedQuadrant = $derived.by(() => {
 		const p = placement.placed.find((pl) => pl.item.id === selectedId);
-		return p ? quadrants[p.quadrant].name : null;
+		if (p) return quadrants[p.quadrant].name;
+		return selected && parkedOpt && isParked(selected) ? parkedOpt.label : null;
 	});
 
 	function step(delta: 1 | -1) {
@@ -320,7 +374,7 @@
 				{selectedId}
 				{landedId}
 				onselect={(i) => pick(i.id)}
-				onmove={canMove ? moveNote : undefined}
+				dnd={canMove ? dnd : undefined}
 				oncreate={canCreate ? createNote : undefined}
 				projects={board.reg.projects}
 				{defaultProjectId}
@@ -378,6 +432,20 @@
 			onclear={() => focused.clear()}
 			onhover={(k) => (hoverKey = k)}
 		/>
+		{#if grid && matrix.parkedStatus}
+			<ParkedBox
+				name={parkedOpt?.label ?? matrix.parkedStatus}
+				items={parkedItems}
+				{x}
+				{y}
+				{slotFor}
+				{selectedId}
+				{landedId}
+				onselect={(i) => pick(i.id)}
+				dnd={canPark ? dnd : undefined}
+				problem={parkedProblem}
+			/>
+		{/if}
 	</aside>
 </div>
 
@@ -411,6 +479,10 @@
 		gap: 16px;
 		position: sticky;
 		top: 16px;
+		/* A long description mustn't push the Parked box (a drop target) out of reach */
+		max-height: calc(100vh - 32px);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.triage {
 		margin-top: 28px;
@@ -445,6 +517,8 @@
 		}
 		.side {
 			position: static;
+			max-height: none;
+			overflow: visible;
 		}
 	}
 </style>

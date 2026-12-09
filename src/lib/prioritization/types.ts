@@ -34,6 +34,12 @@ export interface ValueEffortInstance extends InstanceBase {
 	value: AxisConfig;
 	effort: AxisConfig;
 	quadrants?: Quadrants;
+	/**
+	 * Status name (any category, case ignored) for issues parked for now: they leave the matrix and
+	 * are listed in a Parked box under the epic legend. Drag a note there to park it, back to unpark.
+	 * Leave out for no Parked box.
+	 */
+	parkedStatus?: string;
 }
 
 export type ToolInstance = ValueEffortInstance;

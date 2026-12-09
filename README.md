@@ -364,6 +364,14 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
 - **Double-click empty space** in a cell for a blank note: type a title, `Enter` creates the issue in GitLab
   with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several teams, a picker on the
   note chooses the project (it remembers the last one).
+- **Parked.** Issues with the tool's `parkedStatus` (default `Parked`, matched by name) leave the matrix and
+  are listed in a **Parked** box under the epic legend: a small card each (title, priority, effort), scrolling
+  after about six, to read over at standup or planning. Drop a note on the box to park it (its status becomes
+  Parked); drag a card from the box onto a cell to pick it up again (status back to the first other *To do*
+  status, with that cell's priority and effort). Create the status in GitLab first (one of the group's work item
+  statuses), in the **To do** category: it stays an open issue, so it is always loaded however long it is parked
+  (closed ones only go back `CLOSED_DAYS_MAX` days). Until the status exists the box says so. Leave
+  `parkedStatus` out of the config for no box.
 - Read-only screens (the kiosk without `KIOSK_EDIT`) can't drag or create; a field that can't be edited
   turns dragging off. A matrix with a number or date axis has no fixed values to snap to and is drawn as
   the 2×2 quadrant board instead, with one-line cards. Logic: [`src/lib/query/canvas.ts`](src/lib/query/canvas.ts),

@@ -108,6 +108,49 @@ step('matrix canvas: drag a note to another cell writes both values; Esc cancels
 	await p.setViewportSize(size);
 });
 
+step('matrix canvas: drop a note on the Parked box parks it; drag it back onto a cell unparks it', async (p) => {
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	await p.waitForSelector('.parked [data-item]');
+	const parked = () => p.locator('.parked .card .title').allTextContents();
+	const onCanvas = (t) => p.locator('.canvas .note', { hasText: t }).count();
+	const drag = async (from, to, dx = 0, dy = 0) => {
+		const a = await from.boundingBox();
+		const b = await to.boundingBox();
+		await p.mouse.move(a.x + 25, a.y + 12);
+		await p.mouse.down();
+		await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 10 });
+		await p.mouse.up();
+	};
+	// The seeded parked issues are in the box, not on the canvas
+	const first = (await parked())[0];
+	if (!first || (await onCanvas(first))) throw new Error('parked issues should be in the box only');
+	// Park a canvas note
+	const title = await p.locator('.canvas .note .title').first().textContent();
+	await drag(p.locator('.canvas .note', { hasText: title }), p.locator('.parked'));
+	await p.waitForFunction((t) => [...document.querySelectorAll('.parked .card .title')].some((e) => e.textContent === t), title);
+	if (await onCanvas(title)) throw new Error('parked note still on the canvas');
+	// Unpark it into the bottom-right cell: back to To do, with that cell's values
+	const cell = p.locator('[data-cell]').last();
+	const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+	await drag(p.locator('.parked .card', { hasText: title }), cell, 0, 20);
+	await p.waitForFunction(([t, w]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		const c = n?.closest('[data-cell]');
+		return c && `${c.dataset.y}|${c.dataset.x}` === w;
+	}, [title, want]);
+	if ((await parked()).includes(title)) throw new Error('unparked note still in the box');
+	const status = await p.locator('.canvas .note', { hasText: title }).locator('.status-label').textContent();
+	if (status !== 'To do') throw new Error(`unparked status is ${status}`);
+	// Saved: still unparked after a reload
+	await p.waitForTimeout(300);
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	await p.waitForSelector('[data-cell]');
+	if (!(await onCanvas(title)) || (await parked()).includes(title)) throw new Error('unpark not saved');
+	await p.setViewportSize(size);
+});
+
 step('matrix canvas: double-click empty space, type a title, Enter creates an issue there', async (p) => {
 	// The team TV: the whole plane on screen, so the mouse can reach every cell
 	const size = p.viewportSize();

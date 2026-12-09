@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { registry, selectField, item, opt } from '$lib/testing/factory';
 import { placeItems, resolveAxis } from './matrix';
-import { canvasGrid, cellKey, groupByCell, moveWrites, neighbourBand } from './canvas';
+import { canvasGrid, cellKey, groupByCell, moveWrites, neighbourBand, statusNamed, unparkStatus } from './canvas';
 import type { AxisConfig } from './types';
 import type { FieldDef } from '$lib/fields/types';
 
@@ -166,5 +166,38 @@ describe('neighbourBand', () => {
 		expect(neighbourBand(g, 'y', id(priority, 'Critical'), 1)).toBe(id(priority, 'High'));
 		expect(neighbourBand(g, 'y', id(priority, 'Critical'), -1)).toBeNull();
 		expect(neighbourBand(g, 'y', 'unknown', 1)).toBeNull();
+	});
+});
+
+describe('parked status', () => {
+	const status: FieldDef = {
+		key: 'native:status',
+		name: 'Status',
+		kind: 'status',
+		ordered: true,
+		editable: true,
+		appliesTo: [],
+		options: [
+			{ id: 's-triage', label: 'Needs triage', position: 0, category: 'triage' },
+			{ id: 's-parked', label: 'parked', position: 1, category: 'toDo' },
+			{ id: 's-todo', label: 'To do', position: 2, category: 'toDo' },
+			{ id: 's-wont', label: "Won't do", position: 3, category: 'canceled' }
+		]
+	};
+
+	it('finds the status by name, case and spaces ignored', () => {
+		expect(statusNamed(status, 'Parked')?.id).toBe('s-parked');
+		expect(statusNamed(status, ' PARKED ')?.id).toBe('s-parked');
+		expect(statusNamed(status, 'On hold')).toBeNull();
+		expect(statusNamed(status, undefined)).toBeNull();
+		expect(statusNamed(null, 'Parked')).toBeNull();
+	});
+
+	it('unparks to the first other "to do" status, else triage', () => {
+		expect(unparkStatus(status, 's-parked')?.id).toBe('s-todo');
+		const onlyTriage = { ...status, options: status.options!.filter((o) => o.id !== 's-todo') };
+		expect(unparkStatus(onlyTriage, 's-parked')?.id).toBe('s-triage');
+		const none = { ...status, options: status.options!.filter((o) => o.category === 'canceled' || o.id === 's-parked') };
+		expect(unparkStatus(none, 's-parked')).toBeNull();
 	});
 });

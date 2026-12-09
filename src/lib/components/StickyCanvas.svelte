@@ -7,14 +7,16 @@
 	import { slotVar, type ColorSlot } from '$lib/colors';
 	import type { OptionDef, ProjectRef, WorkItem } from '$lib/fields/types';
 	import Avatar from './ui/Avatar.svelte';
+	import type { NoteDrag } from '$lib/client/noteDrag.svelte';
 
 	/**
 	 * The prioritization matrix as a whiteboard of sticky notes (see $lib/query/canvas.ts).
 	 *
 	 * - One row per y option and one column per x option (faint bands), the quadrants on top.
-	 * - Drag a note anywhere: it follows the pointer, the cell under it lights up, and on drop it snaps
-	 *   into that cell and `onmove` writes the values to GitLab. Dropped outside the plane or with Esc,
-	 *   nothing changes.
+	 * - Drag a note anywhere (`dnd`, shared with the Parked box): it follows the pointer, the cell under
+	 *   it lights up, and on drop it snaps into that cell; the page writes the values to GitLab. Dropped
+	 *   outside a target or with Esc, nothing changes. This component owns the window listeners and
+	 *   draws the note being dragged, wherever it came from.
 	 * - Double-click empty space in a cell: a blank note to type a title into; Enter creates the issue
 	 *   with that cell's values (`oncreate`).
 	 */
@@ -36,7 +38,7 @@
 		landedId?: string | null;
 		onselect: (item: WorkItem) => void;
 		/** Set when notes can be dragged (both axes editable, not a read-only screen) */
-		onmove?: (item: WorkItem, to: Target) => void;
+		dnd?: NoteDrag;
 		/** Set when notes can be created here. Resolves to the new item, or null if it failed. */
 		oncreate?: (to: Target, title: string, projectId: string) => Promise<WorkItem | null>;
 		projects?: ProjectRef[];
@@ -57,7 +59,7 @@
 		selectedId,
 		landedId = null,
 		onselect,
-		onmove,
+		dnd,
 		oncreate,
 		projects = [],
 		defaultProjectId = ''
@@ -83,67 +85,14 @@
 		return v?.kind === 'people' ? v.ids.map((id) => ({ id, name: personName(board.reg, id) })) : [];
 	};
 
-	// ---- Dragging ----------------------------------------------------------------------------------
-	const DRAG_THRESHOLD = 5;
+	// ---- Dragging (see $lib/client/noteDrag.svelte.ts) -------------------------------------------
 	let root: HTMLElement | undefined = $state();
-	let press: { id: string; startX: number; startY: number; offX: number; offY: number; w: number; h: number } | null = null;
-	let drag = $state<{ id: string; left: number; top: number; w: number; h: number; target: Target | null } | null>(null);
-	/** A drag ended on the note it started on: swallow that click, it isn't a selection */
-	let swallowClick = false;
-	const dragItem = $derived(drag ? (placed.find((p) => p.item.id === drag!.id) ?? null) : null);
-
-	function onPointerDown(e: PointerEvent, item: WorkItem) {
-		if (!onmove || e.button !== 0 || !e.isPrimary) return;
-		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		press = { id: item.id, startX: e.clientX, startY: e.clientY, offX: e.clientX - r.left, offY: e.clientY - r.top, w: r.width, h: r.height };
-	}
-
-	function targetAt(px: number, py: number): Target | null {
-		const el = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-cell]');
-		if (!el || !root?.contains(el)) return null;
-		return { x: el.dataset.x!, y: el.dataset.y! };
-	}
-
-	function onPointerMove(e: PointerEvent) {
-		if (!press) return;
-		if (!drag) {
-			if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) < DRAG_THRESHOLD) return;
-			drag = { id: press.id, left: 0, top: 0, w: press.w, h: press.h, target: null };
-		}
-		e.preventDefault();
-		drag.left = e.clientX - press.offX;
-		drag.top = e.clientY - press.offY;
-		drag.target = targetAt(e.clientX, e.clientY);
-	}
-
-	function onPointerUp(e: PointerEvent) {
-		if (!press) return;
-		press = null;
-		const d = drag;
-		if (!d) return;
-		drag = null;
-		swallowClick = true;
-		setTimeout(() => (swallowClick = false));
-		const to = targetAt(e.clientX, e.clientY);
-		const item = placed.find((p) => p.item.id === d.id)?.item;
-		if (to && item && onmove) onmove(item, to);
-	}
-
-	function cancelDrag() {
-		press = null;
-		drag = null;
-	}
-
-	function onKey(e: KeyboardEvent) {
-		if (drag && e.key === 'Escape') {
-			e.preventDefault();
-			e.stopPropagation();
-			cancelDrag();
-		}
-	}
+	const drag = $derived(dnd?.drag ?? null);
+	const cellTarget = $derived(drag?.target?.kind === 'cell' ? drag.target : null);
+	const dragItem = $derived(drag ? (board.byId.get(drag.id) ?? null) : null);
 
 	function onNoteClick(item: WorkItem) {
-		if (swallowClick) return;
+		if (dnd?.swallowClick) return;
 		onselect(item);
 	}
 
@@ -194,7 +143,13 @@
 	});
 </script>
 
-<svelte:window onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={cancelDrag} onblur={cancelDrag} onkeydowncapture={onKey} />
+<svelte:window
+	onpointermove={(e) => dnd?.move(e)}
+	onpointerup={(e) => dnd?.up(e)}
+	onpointercancel={() => dnd?.cancel()}
+	onblur={() => dnd?.cancel()}
+	onkeydowncapture={(e) => dnd?.key(e)}
+/>
 
 {#snippet noteBody(item: WorkItem)}
 	{@const status = statusOf(item)}
@@ -229,12 +184,12 @@
 
 	<!-- Band labels: one per option -->
 	{#each grid.rows as band, r (band.id)}
-		<div class="band-label row-label" class:hot={drag?.target?.y === band.id} style="grid-row: {r + 1}; grid-column: 1">
+		<div class="band-label row-label" class:hot={cellTarget?.y === band.id} style="grid-row: {r + 1}; grid-column: 1">
 			{band.label}
 		</div>
 	{/each}
 	{#each grid.cols as band, c (band.id)}
-		<div class="band-label col-label" class:hot={drag?.target?.x === band.id} style="grid-row: {grid.rows.length + 1}; grid-column: {c + 2}">
+		<div class="band-label col-label" class:hot={cellTarget?.x === band.id} style="grid-row: {grid.rows.length + 1}; grid-column: {c + 2}">
 			{band.label}
 		</div>
 	{/each}
@@ -261,7 +216,7 @@
 		{#each grid.cols as xb, c (xb.id)}
 			{@const notes = cells.get(cellKey(xb.id, yb.id)) ?? []}
 			{@const at = regionAt(r, c)}
-			{@const isTarget = drag?.target?.x === xb.id && drag?.target?.y === yb.id}
+			{@const isTarget = cellTarget?.x === xb.id && cellTarget?.y === yb.id}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				class="cell"
@@ -269,6 +224,7 @@
 				class:q-left={at.left}
 				class:target={isTarget}
 				data-cell
+				data-drop="cell"
 				data-x={xb.id}
 				data-y={yb.id}
 				style="grid-row: {r + 1}; grid-column: {c + 2}"
@@ -284,7 +240,7 @@
 						class:other={slot === 'other'}
 						class:lifted={drag?.id === p.item.id}
 						class:landed={landedId === p.item.id}
-						class:movable={!!onmove}
+						class:movable={!!dnd}
 						style="--note: {slotVar(slot)}"
 						data-item={p.item.id}
 						tabindex={isActive(p.item) ? 0 : -1}
@@ -292,7 +248,7 @@
 {x.title}: {x.text(p.item)} · {y.title}: {y.text(p.item)} · {status?.label ?? 'no status'}"
 						aria-label="{p.item.title}. {y.title}: {y.text(p.item)}. {x.title}: {x.text(p.item)}. Status: {status?.label ?? 'none'}. Epic: {epicTitle(p.item)}."
 						aria-pressed={selectedId === p.item.id}
-						onpointerdown={(e) => onPointerDown(e, p.item)}
+						onpointerdown={(e) => dnd?.down(e, p.item.id, 'canvas')}
 						onclick={() => onNoteClick(p.item)}
 					>
 						{@render noteBody(p.item)}
@@ -341,11 +297,11 @@
 {#if drag && dragItem}
 	<div
 		class="note ghost"
-		class:other={slotFor(dragItem.item) === 'other'}
-		style="--note: {slotVar(slotFor(dragItem.item))}; left: {drag.left}px; top: {drag.top}px; width: {drag.w}px; min-height: {drag.h}px"
+		class:other={slotFor(dragItem) === 'other'}
+		style="--note: {slotVar(slotFor(dragItem))}; left: {drag.left}px; top: {drag.top}px; width: {drag.w}px; min-height: {drag.h}px"
 		aria-hidden="true"
 	>
-		{@render noteBody(dragItem.item)}
+		{@render noteBody(dragItem)}
 	</div>
 {/if}
 
