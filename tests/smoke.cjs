@@ -558,10 +558,16 @@ step("child items follow GitLab's hierarchy: epic → epic | issue, issue → ta
 	const issueId = new URL(p.url()).pathname.split('/').pop();
 	await p.locator('article.page button:has-text("+ Add task")').click();
 	await p.waitForSelector('dialog[open] >> text=New task');
-	const parent = p.locator('dialog[open] select').last();
-	if ((await parent.inputValue()) !== `gid://gitlab/WorkItem/${issueId}`) throw new Error('task not preset under its issue');
-	const epicTitle = await p.evaluate(async (id) => (await (await fetch('/api/board')).json()).board.items.find((i) => i.id.endsWith('/' + id))?.title, epicId);
-	if (epicTitle && (await parent.locator('option', { hasText: epicTitle }).count())) throw new Error('an epic is offered as a task parent');
+	const titleOf = (id) => p.evaluate(async (id) => (await (await fetch('/api/board')).json()).board.items.find((i) => i.id.endsWith('/' + id))?.title, id);
+	const parent = p.locator('dialog[open] .picker-trigger');
+	const issueTitle = await titleOf(issueId);
+	if (!issueTitle || !(await parent.innerText()).includes(issueTitle)) throw new Error('task not preset under its issue');
+	// The parent list is searchable; Escape closes only the list, a second one the dialog
+	await parent.click();
+	const epicTitle = await titleOf(epicId);
+	if (epicTitle && (await p.locator('dialog[open] .parent-list [role="option"]', { hasText: epicTitle }).count())) throw new Error('an epic is offered as a task parent');
+	await p.keyboard.press('Escape');
+	await p.waitForSelector('dialog[open] .parent-list', { state: 'detached' });
 	await p.keyboard.press('Escape');
 	await p.waitForSelector('dialog[open]', { state: 'detached' });
 });

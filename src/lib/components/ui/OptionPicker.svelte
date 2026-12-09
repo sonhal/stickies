@@ -30,9 +30,13 @@
 	let input: HTMLInputElement | undefined = $state();
 	const listId = `opts-${Math.random().toString(36).slice(2, 8)}`;
 
-	const shown = $derived(
-		options.filter((o) => !q.trim() || `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 200)
+	// Only the first LIMIT matches are drawn (a group can have thousands of issues); the rest are
+	// counted, so the list says to type rather than silently ending.
+	const LIMIT = 200;
+	const matches = $derived(
+		options.filter((o) => !q.trim() || `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))
 	);
+	const shown = $derived(matches.slice(0, LIMIT));
 
 	$effect(() => {
 		if (autofocus) input?.focus();
@@ -71,6 +75,8 @@
 		aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
 		onkeydown={onKey}
 	/>
+	<!-- Hover follows real mouse movement only (mousemove, not mouseenter): when the list or the
+	     page around it shifts under a still cursor, the keyboard's active row must not jump. -->
 	<div class="menu list" id={listId} role="listbox" aria-multiselectable={multi}>
 		{#each shown as o, i (o.id)}
 			<button
@@ -80,7 +86,7 @@
 				class:active={i === active}
 				role="option"
 				aria-selected={selected.includes(o.id)}
-				onmouseenter={() => (active = i)}
+				onmousemove={() => (active = i)}
 				onclick={() => onpick(o.id)}
 			>
 				{#if multi}<span class="check" aria-hidden="true">{selected.includes(o.id) ? '✓' : ''}</span>{/if}
@@ -92,6 +98,9 @@
 		{:else}
 			<p class="empty">No matches</p>
 		{/each}
+		{#if matches.length > shown.length}
+			<p class="empty">{matches.length - shown.length} more: type to narrow the list</p>
+		{/if}
 	</div>
 </div>
 

@@ -7,6 +7,7 @@
 	import type { FieldDef, FieldKey } from '$lib/fields/types';
 	import { prioritizationFields } from '$lib/prioritization/tools';
 	import { prioritizationTools } from '$lib/prioritization.config';
+	import OptionPicker from './ui/OptionPicker.svelte';
 
 	/** "Create issue" or "Create epic", pre-filled from the current view's filters and group, like Linear. */
 	let { prefill, onclose }: { prefill: CreatePrefill; onclose: () => void } = $props();
@@ -49,7 +50,12 @@
 	const assigneeField = $derived(board.field('native:assignees'));
 	const parentField = $derived(board.field('native:parent'));
 	// GitLab's hierarchy decides the possible parents: an epic or issue under an epic, a task under an issue.
-	const parentOptions = $derived(parentField ? board.parentChoices(type, initial.parentId) : []);
+	// Open parents in the chosen project come first. A group can have thousands, hence a searchable
+	// picker rather than a <select>.
+	const parentOptions = $derived(parentField ? board.parentChoices(type, initial.parentId, isEpic ? null : projectId) : []);
+	const parentPicked = $derived(parentOptions.find((o) => o.id === parentId));
+	let parentOpen = $state(false);
+	let parentButton: HTMLButtonElement | undefined = $state();
 	const canAssign = $derived(!!assigneeField && appliesTo(assigneeField, type));
 	/**
 	 * The fields the board prioritizes by (Priority, Effort: the prioritization tools' axes), asked
@@ -178,13 +184,46 @@
 					{/if}
 				</label>
 			{/each}
-			<label class="wide"
-				>{isEpic ? 'Parent epic' : 'Parent'}
-				<select class="input" bind:value={parentId}>
-					<option value="">No parent</option>
-					{#each parentOptions as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
-				</select>
-			</label>
+			<!-- Inline, not a popover: the modal dialog would clip a floating list. Escape closes only the list. -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="wide parent"
+				onkeydown={(e) => {
+					if (e.key === 'Escape' && parentOpen) {
+						e.preventDefault();
+						e.stopPropagation();
+						parentOpen = false;
+						parentButton?.focus();
+					}
+				}}
+			>
+				<span id="create-parent-label">{isEpic ? 'Parent epic' : 'Parent'}</span>
+				<button
+					bind:this={parentButton}
+					type="button"
+					class="input picker-trigger"
+					aria-labelledby="create-parent-label create-parent-value"
+					aria-expanded={parentOpen}
+					onclick={() => (parentOpen = !parentOpen)}
+				>
+					<span id="create-parent-value" class="picked">{parentPicked?.label ?? 'No parent'}</span>
+					{#if parentPicked?.hint}<span class="muted">{parentPicked.hint}</span>{/if}
+				</button>
+				{#if parentOpen}
+					<div class="parent-list">
+						<OptionPicker
+							options={[{ id: '', label: 'No parent' }, ...parentOptions]}
+							selected={[parentId]}
+							placeholder="Search by title or reference…"
+							onpick={(id) => {
+								parentId = id;
+								parentOpen = false;
+								parentButton?.focus();
+							}}
+						/>
+					</div>
+				{/if}
+			</div>
 		</div>
 
 		{#if extras.length}
@@ -209,6 +248,9 @@
 
 <style>
 	.create {
+		/* Anchored near the top, so it grows downwards (e.g. when the parent list opens) instead of
+		   re-centering and moving the controls out from under the pointer. */
+		margin-top: min(12vh, 96px);
 		width: min(640px, calc(100vw - 24px));
 		padding: 0;
 		border: 1px solid var(--border);
@@ -266,6 +308,38 @@
 	}
 	.wide {
 		grid-column: 1 / -1;
+	}
+	.parent {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		font-size: 12px;
+		color: var(--text-muted);
+	}
+	.picker-trigger {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		width: 100%;
+		text-align: left;
+		cursor: pointer;
+	}
+	.picker-trigger .muted {
+		flex: none;
+	}
+	.parent-list {
+		margin-top: 4px;
+		padding: 6px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--surface-1);
+	}
+	.picked {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--text-primary);
 	}
 	.extras {
 		display: flex;

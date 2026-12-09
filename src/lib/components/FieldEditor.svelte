@@ -56,7 +56,7 @@
 		if (field.key === 'native:parent') {
 			// Only parents GitLab allows for this type (an issue under an epic, a task under an issue)
 			return board
-				.parentChoices(item.type, item.parentId)
+				.parentChoices(item.type, item.parentId, item.projectId)
 				.filter((o) => o.id !== item.id && board.byId.get(o.id)?.parentId !== item.id)
 				.map((o) => ({ id: o.id, label: o.label, hint: o.hint }));
 		}
