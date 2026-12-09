@@ -13,9 +13,18 @@
 	import type { WorkItem } from '$lib/fields/types';
 	import QuadrantBoard from '$lib/components/QuadrantBoard.svelte';
 	import StickyCanvas from '$lib/components/StickyCanvas.svelte';
-	import { canvasGrid, moveWrites, neighbourBand, statusNamed, unparkStatus } from '$lib/query/canvas';
-	import ParkedBox from '$lib/components/ParkedBox.svelte';
-	import { NoteDrag, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
+	import {
+		canvasGrid,
+		completedAgo,
+		doneStatus,
+		moveWrites,
+		neighbourBand,
+		recentlyCompleted,
+		statusNamed,
+		unparkStatus
+	} from '$lib/query/canvas';
+	import BucketBox from '$lib/components/BucketBox.svelte';
+	import { NoteDrag, type Bucket, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
 	import { prefillToWrite } from '$lib/query/edit';
 	import { appliesTo } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
@@ -36,9 +45,11 @@
 		details?: Snippet<[WorkItem]>;
 		/** Kiosk: no keyboard capture needed for other things */
 		walkKeys?: boolean;
+		/** What the board would show without its status rules: the source of the Completed box */
+		anyStatus?: WorkItem[];
 	}
 
-	let { view, items, selectedId, onselect, details, walkKeys = true }: Props = $props();
+	let { view, items, selectedId, onselect, details, walkKeys = true, anyStatus = [] }: Props = $props();
 	const board = getBoard();
 	const ui = getUi();
 
@@ -46,19 +57,28 @@
 	const matrix = $derived(view.matrix ?? DEFAULT_MATRIX);
 	const ctx = $derived(board.rankContext(view));
 
-	// ---- Parked: a status (matrix.parkedStatus) whose issues leave the matrix for the Parked box ----
+	// ---- Boxes beside the plane ---------------------------------------------------------------------
+	// Parked: a status (matrix.parkedStatus) whose issues leave the matrix for the Parked box.
+	// Completed: issues done in the last matrix.completedDays days, by the board's filter without its
+	// status rules (anyStatus).
 	const statusField = $derived(board.field('native:status') ?? null);
+	const statusId = (i: WorkItem) => (i.values['native:status']?.kind === 'option' ? i.values['native:status'].id : null);
 	const parkedOpt = $derived(statusNamed(statusField, matrix.parkedStatus));
-	const parkedItems = $derived(
-		parkedOpt ? items.filter((i) => i.values['native:status']?.kind === 'option' && i.values['native:status'].id === parkedOpt.id) : []
+	const doneOpt = $derived(doneStatus(statusField));
+	const isParked = (i: WorkItem) => !!parkedOpt && statusId(i) === parkedOpt.id;
+	const parkedItems = $derived(parkedOpt ? items.filter(isParked) : []);
+	const completedItems = $derived(matrix.completedDays ? recentlyCompleted(anyStatus, board.reg, matrix.completedDays) : []);
+	const completedIds = $derived(new Set(completedItems.map((i) => i.id)));
+	/** What the matrix itself shows: everything but what's in a box */
+	const boardItems = $derived(
+		parkedItems.length || completedIds.size ? items.filter((i) => !isParked(i) && !completedIds.has(i.id)) : items
 	);
-	/** What the matrix itself shows: everything but the parked issues */
-	const boardItems = $derived(parkedItems.length ? items.filter((i) => !parkedItems.includes(i)) : items);
 	const parkedProblem = $derived(
 		!matrix.parkedStatus || parkedOpt
 			? null
 			: `There is no "${matrix.parkedStatus}" status in GitLab yet. Add it to the group's statuses (in the To do category) to park issues here.`
 	);
+	const completedProblem = $derived(doneOpt ? null : 'GitLab has no status in the Done category to complete issues with.');
 
 	const x = $derived(resolveAxis(matrix.x, ctx, boardItems));
 	const y = $derived(resolveAxis(matrix.y, ctx, boardItems));
@@ -126,6 +146,7 @@
 		});
 	}
 
+	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
 	const bandLabel = (axis: typeof x, id: string) => axis.bands?.find((b) => b.id === id)?.label ?? '';
 
 	/** A note dropped (or moved with Alt+arrows) into the cell `to`: write what changed to GitLab. */
@@ -168,20 +189,22 @@
 		return item;
 	}
 
-	// ---- Parking and unparking ------------------------------------------------------------------------
+	// ---- Parking, completing, and bringing back ----------------------------------------------------------
 	const canPark = $derived(canMove && !!parkedOpt && !!statusField?.editable);
-	const isParked = (i: WorkItem) => !!parkedOpt && i.values['native:status']?.kind === 'option' && i.values['native:status'].id === parkedOpt.id;
+	const canComplete = $derived(canMove && !!doneOpt && !!statusField?.editable);
+	const BUCKET_VERB: Record<Bucket, string> = { parked: 'Parked', completed: 'Completed' };
 
-	/** A note dropped on the Parked box: its status becomes the parked one. */
-	async function park(item: WorkItem) {
-		if (!parkedOpt || isParked(item)) return;
+	/** A note dropped on a box: it gets the box's status (Parked, or the first Done one). */
+	async function toBucket(item: WorkItem, bucket: Bucket) {
+		const status = bucket === 'parked' ? (canPark ? parkedOpt : null) : canComplete ? doneOpt : null;
+		if (!status || statusId(item) === status.id) return;
 		land(item.id);
-		if (await board.update(item.id, 'native:status', parkedOpt.id)) announce = `Parked ${item.ref}`;
+		if (await board.update(item.id, 'native:status', status.id)) announce = `${BUCKET_VERB[bucket]} ${item.ref}`;
 	}
 
-	/** A parked card dropped on a cell: back to "to do", with that cell's values. */
-	async function unpark(item: WorkItem, to: { x: string; y: string }) {
-		const status = parkedOpt && statusField ? unparkStatus(statusField, parkedOpt.id) : null;
+	/** A card from a box dropped on a cell: back to "to do", with that cell's values. */
+	async function fromBucket(item: WorkItem, from: Bucket, to: { x: string; y: string }) {
+		const status = unparkStatus(statusField, parkedOpt?.id ?? '');
 		if (!status) return ui.toast('There is no "to do" status to give it', 'error');
 		const res = moveWrites(item, x, y, to);
 		if ('error' in res) return ui.toast(res.error, 'error');
@@ -190,23 +213,24 @@
 			board.update(item.id, 'native:status', status.id),
 			...res.writes.map((w) => board.update(item.id, w.key, w.value))
 		]);
-		if (results.every(Boolean)) announce = `Unparked ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
+		const verb = from === 'parked' ? 'Unparked' : 'Reopened';
+		if (results.every(Boolean)) announce = `${verb} ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
 	}
 
 	function onDrop(id: string, from: DragSource, to: DropTarget) {
 		const item = board.byId.get(id);
 		if (!item) return;
-		if (to.kind === 'parked') {
-			if (from === 'canvas' && canPark) park(item);
-		} else if (from === 'parked') unpark(item, to);
-		else moveNote(item, to);
+		if (to.kind === 'bucket') {
+			if (from !== to.bucket) toBucket(item, to.bucket);
+		} else if (from === 'canvas') moveNote(item, to);
+		else fromBucket(item, from, to);
 	}
 
 	const dnd = new NoteDrag(onDrop);
 
 	/** Alt+arrows: move the selected note one band, in the direction of the arrow on screen. */
 	function nudge(key: string): boolean {
-		if (!grid || !canMove || !selected || isParked(selected)) return false;
+		if (!grid || !canMove || !selected || isParked(selected) || completedIds.has(selected.id)) return false;
 		const xb = x.bandOf(selected);
 		const yb = y.bandOf(selected);
 		if (!xb || !yb) return false;
@@ -235,7 +259,8 @@
 	const selectedQuadrant = $derived.by(() => {
 		const p = placement.placed.find((pl) => pl.item.id === selectedId);
 		if (p) return quadrants[p.quadrant].name;
-		return selected && parkedOpt && isParked(selected) ? parkedOpt.label : null;
+		if (selected && parkedOpt && isParked(selected)) return parkedOpt.label;
+		return selected && completedIds.has(selected.id) ? 'Completed' : null;
 	});
 
 	function step(delta: 1 | -1) {
@@ -433,17 +458,44 @@
 			onhover={(k) => (hoverKey = k)}
 		/>
 		{#if grid && matrix.parkedStatus}
-			<ParkedBox
+			<BucketBox
+				bucket="parked"
 				name={parkedOpt?.label ?? matrix.parkedStatus}
 				items={parkedItems}
-				{x}
-				{y}
+				meta={(i) => `${shortRef(i)} · ${y.text(i)} ${y.title.toLowerCase()} · ${x.text(i)} ${x.title.toLowerCase()}`}
+				help={{
+					idle: 'Drag a note here to park it; drag it back onto the board to pick it up again.',
+					over: 'Drop to park it',
+					readOnly: 'Put aside for now.'
+				}}
+				empty="Nothing parked"
 				{slotFor}
 				{selectedId}
 				{landedId}
 				onselect={(i) => pick(i.id)}
 				dnd={canPark ? dnd : undefined}
 				problem={parkedProblem}
+			/>
+		{/if}
+		{#if grid && matrix.completedDays}
+			<BucketBox
+				bucket="completed"
+				name="Completed"
+				sub="last {matrix.completedDays} days"
+				items={completedItems}
+				meta={(i) => `${shortRef(i)} · ${completedAgo(i)}${board.status(i)?.label && board.status(i)?.label !== doneOpt?.label ? ` · ${board.status(i)?.label}` : ''}`}
+				help={{
+					idle: 'Drag a finished note here to complete it; drag it back onto the board to reopen it.',
+					over: 'Drop to complete it',
+					readOnly: 'Done lately.'
+				}}
+				empty="Nothing completed lately"
+				{slotFor}
+				{selectedId}
+				{landedId}
+				onselect={(i) => pick(i.id)}
+				dnd={canComplete ? dnd : undefined}
+				problem={completedProblem}
 			/>
 		{/if}
 	</aside>

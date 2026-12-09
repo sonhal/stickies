@@ -43,6 +43,8 @@ export const prioritizationTools = defineTools([
 		value: { field: { name: 'Priority' }, split: 'half', title: 'Priority' },
 		effort: { field: { name: 'Effort' }, split: 'half' },
 		// A status in GitLab (To do category): parked issues leave the matrix for the Parked box
-		parkedStatus: 'Parked'
+		parkedStatus: 'Parked',
+		// Issues completed in the last 7 days, in a box to drag finished work into at standup
+		completedDays: 7
 	}
 ]);

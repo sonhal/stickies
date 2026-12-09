@@ -8,10 +8,11 @@
  * date axis is drawn by the quadrant board instead.
  */
 import type { WriteValue } from '$lib/fields/apply';
-import type { FieldDef, FieldKey, OptionDef, WorkItem } from '$lib/fields/types';
+import { closedAt, closedKind } from '$lib/fields/registry';
+import type { FieldDef, FieldKey, FieldRegistry, OptionDef, WorkItem } from '$lib/fields/types';
 import { dropWrite } from './board';
 import type { AxisBand, Placed, ResolvedAxis } from './matrix';
-import type { QuadrantKey } from './types';
+import { isGroup, type FieldRef, type FilterGroup, type FilterRule, type QuadrantKey } from './types';
 
 export interface QuadrantRegion {
 	key: QuadrantKey;
@@ -119,4 +120,42 @@ export function statusNamed(statusField: FieldDef | null, name: string | undefin
 export function unparkStatus(statusField: FieldDef | null, parkedId: string): OptionDef | null {
 	const opts = (statusField?.options ?? []).filter((o) => o.id !== parkedId);
 	return opts.find((o) => o.category === 'toDo') ?? opts.find((o) => o.category === 'triage') ?? null;
+}
+
+// ---- Completed -------------------------------------------------------------------------------------
+
+/** The status a note dropped on the Completed box gets: the first one in the "done" category. */
+export function doneStatus(statusField: FieldDef | null): OptionDef | null {
+	return statusField?.options?.find((o) => o.category === 'done') ?? null;
+}
+
+/**
+ * The filter without its status rules, for the Completed box: the board's own filter normally hides
+ * done issues ("Status is none of done, canceled"), but the box should show what the board would show
+ * otherwise (same team, epic, type and other rules). Groups left empty are dropped.
+ */
+export function withoutStatusRules(filter: FilterGroup, isStatus: (ref: FieldRef) => boolean): FilterGroup {
+	const rules = filter.rules.flatMap((r): (FilterRule | FilterGroup)[] => {
+		if (isGroup(r)) {
+			const g = withoutStatusRules(r, isStatus);
+			return g.rules.length ? [g] : [];
+		}
+		return isStatus(r.field) ? [] : [r];
+	});
+	return { ...filter, rules };
+}
+
+/** Issues completed (a "done" status, not canceled) in the last `days` days, newest first. */
+export function recentlyCompleted(items: WorkItem[], reg: FieldRegistry, days: number, now: Date = new Date()): WorkItem[] {
+	const since = now.getTime() - days * 86_400_000;
+	return items
+		.filter((i) => closedKind(reg, i) === 'done' && Date.parse(closedAt(i)) >= since)
+		.sort((a, b) => Date.parse(closedAt(b)) - Date.parse(closedAt(a)));
+}
+
+/** "today", "yesterday", "3 days ago": when an item was completed, for its card. */
+export function completedAgo(item: WorkItem, now: Date = new Date()): string {
+	const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+	const n = Math.round((day(now) - day(new Date(closedAt(item)))) / 86_400_000);
+	return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 }

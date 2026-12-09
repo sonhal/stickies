@@ -1,43 +1,47 @@
 <script lang="ts">
-	import type { NoteDrag } from '$lib/client/noteDrag.svelte';
-	import type { ResolvedAxis } from '$lib/query/matrix';
+	import type { Bucket, NoteDrag } from '$lib/client/noteDrag.svelte';
 	import { slotVar, type ColorSlot } from '$lib/colors';
 	import type { WorkItem } from '$lib/fields/types';
 
 	/**
-	 * Issues parked for now (a status, e.g. "Parked"): off the matrix, listed here to read over at
-	 * standup or planning. Drop a note from the canvas here to park it; drag a card from here onto a
-	 * cell to unpark it there. The whole box is the drop target (`data-drop="parked"`).
+	 * A box beside the prioritization plane listing issues that are off it: Parked (put aside for now)
+	 * or Completed (done lately), to read over at standup or planning. Drop a note from the canvas or
+	 * the other box here to give it this box's status; drag a card from here onto a cell to bring it
+	 * back there. The whole box is the drop target (`data-drop="bucket"`).
 	 */
 	interface Props {
-		/** The status's name as GitLab spells it, for the heading */
+		bucket: Bucket;
+		/** Heading, e.g. the status's name as GitLab spells it */
 		name: string;
+		/** After the count, e.g. "last 7 days" */
+		sub?: string;
 		items: WorkItem[];
-		x: ResolvedAxis;
-		y: ResolvedAxis;
+		/** The card's second line */
+		meta: (item: WorkItem) => string;
+		help: { idle: string; over: string; readOnly: string };
+		empty: string;
 		slotFor: (item: WorkItem) => ColorSlot;
 		selectedId: string | null;
 		landedId?: string | null;
 		onselect: (item: WorkItem) => void;
 		/** Set when cards can be dragged and notes dropped here */
 		dnd?: NoteDrag;
-		/** Shown instead of the list when the status can't be used, e.g. it doesn't exist in GitLab */
+		/** Shown instead of the list when the box can't work, e.g. its status doesn't exist in GitLab */
 		problem?: string | null;
 	}
 
-	let { name, items, x, y, slotFor, selectedId, landedId = null, onselect, dnd, problem = null }: Props = $props();
+	let { bucket, name, sub, items, meta, help, empty, slotFor, selectedId, landedId = null, onselect, dnd, problem = null }: Props = $props();
 
-	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
-	/** A canvas note is over the box: it would be parked on drop */
-	const over = $derived(dnd?.drag?.from === 'canvas' && dnd.drag.target?.kind === 'parked');
-	const incoming = $derived(dnd?.drag?.from === 'canvas');
+	/** A note from elsewhere is being dragged: this box is somewhere it can go */
+	const incoming = $derived(!!dnd?.drag && dnd.drag.from !== bucket);
+	const over = $derived(incoming && dnd?.drag?.target?.kind === 'bucket' && dnd.drag.target.bucket === bucket);
 
 	function click(item: WorkItem) {
 		if (dnd?.swallowClick) return;
 		onselect(item);
 	}
 
-	// Keep the selected card in view (the walk-through doesn't visit parked issues, but a click does)
+	// Keep the selected card in view (the walk-through doesn't visit these, but a click does)
 	let list: HTMLElement | undefined = $state();
 	$effect(() => {
 		if (!selectedId || !list) return;
@@ -45,17 +49,23 @@
 	});
 </script>
 
-<section class="parked" class:over class:incoming aria-label="{name}: {items.length} issues" data-drop={dnd && !problem ? 'parked' : undefined}>
+<section
+	class="bucket"
+	class:over
+	class:incoming
+	aria-label="{name}: {items.length} issues"
+	data-bucket={bucket}
+	data-drop={dnd && !problem ? 'bucket' : undefined}
+>
 	<header>
 		<h2>{name}</h2>
 		<span class="count">{items.length}</span>
+		{#if sub}<span class="sub">{sub}</span>{/if}
 	</header>
 	{#if problem}
 		<p class="help">{problem}</p>
 	{:else}
-		<p class="help">
-			{#if over}Drop to park it{:else if dnd}Drag a note here to park it; drag it back onto the board to pick it up again.{:else}Put aside for now.{/if}
-		</p>
+		<p class="help">{over ? help.over : dnd ? help.idle : help.readOnly}</p>
 		{#if items.length}
 			<ul bind:this={list}>
 				{#each items as item (item.id)}
@@ -71,23 +81,23 @@
 							data-item={item.id}
 							title={item.title}
 							aria-pressed={selectedId === item.id}
-							onpointerdown={(e) => dnd?.down(e, item.id, 'parked')}
+							onpointerdown={(e) => dnd?.down(e, item.id, bucket)}
 							onclick={() => click(item)}
 						>
 							<span class="title">{item.title}</span>
-							<span class="meta">{shortRef(item)} · {y.text(item)} {y.title.toLowerCase()} · {x.text(item)} {x.title.toLowerCase()}</span>
+							<span class="meta">{meta(item)}</span>
 						</button>
 					</li>
 				{/each}
 			</ul>
 		{:else}
-			<p class="empty">Nothing parked</p>
+			<p class="empty">{empty}</p>
 		{/if}
 	{/if}
 </section>
 
 <style>
-	.parked {
+	.bucket {
 		background: var(--surface-1);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
@@ -98,11 +108,11 @@
 			box-shadow 120ms ease;
 	}
 	/* A note is being dragged on the canvas: show this is somewhere it can go */
-	.parked.incoming {
+	.bucket.incoming {
 		border-style: dashed;
 		border-color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 	}
-	.parked.over {
+	.bucket.over {
 		border-style: solid;
 		background: color-mix(in srgb, var(--accent) 9%, var(--surface-1));
 		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
@@ -120,6 +130,11 @@
 		font-size: 14px;
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
+	}
+	.sub {
+		margin-left: auto;
+		font-size: 12px;
+		color: var(--text-muted);
 	}
 	.help {
 		margin: 2px 0 10px;
@@ -208,7 +223,7 @@
 		color: var(--text-muted);
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.parked {
+		.bucket {
 			transition: none;
 		}
 		.card.landed {

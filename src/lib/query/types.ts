@@ -115,6 +115,11 @@ export interface MatrixConfig {
 	 * and are listed in a Parked box beside it; dropping a note on the box sets this status.
 	 */
 	parkedStatus?: string;
+	/**
+	 * Show a Completed box beside the plane: issues done in the last N days (by the board's filter,
+	 * ignoring its status rules). Dropping a note on it sets the first "done" status.
+	 */
+	completedDays?: number;
 }
 
 export interface ViewScope {

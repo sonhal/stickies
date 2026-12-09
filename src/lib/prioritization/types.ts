@@ -40,6 +40,11 @@ export interface ValueEffortInstance extends InstanceBase {
 	 * Leave out for no Parked box.
 	 */
 	parkedStatus?: string;
+	/**
+	 * Days of recently completed issues listed in a Completed box (same filter and scope as the board,
+	 * ignoring its status rules). Drag a note there to complete it, back to reopen it. Leave out for no box.
+	 */
+	completedDays?: number;
 }
 
 export type ToolInstance = ValueEffortInstance;

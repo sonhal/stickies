@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { registry, selectField, item, opt } from '$lib/testing/factory';
 import { placeItems, resolveAxis } from './matrix';
-import { canvasGrid, cellKey, groupByCell, moveWrites, neighbourBand, statusNamed, unparkStatus } from './canvas';
+import {
+	canvasGrid,
+	cellKey,
+	completedAgo,
+	doneStatus,
+	groupByCell,
+	moveWrites,
+	neighbourBand,
+	recentlyCompleted,
+	statusNamed,
+	unparkStatus,
+	withoutStatusRules
+} from './canvas';
+import type { FilterGroup } from './types';
 import type { AxisConfig } from './types';
 import type { FieldDef } from '$lib/fields/types';
 
@@ -199,5 +212,61 @@ describe('parked status', () => {
 		expect(unparkStatus(onlyTriage, 's-parked')?.id).toBe('s-triage');
 		const none = { ...status, options: status.options!.filter((o) => o.category === 'canceled' || o.id === 's-parked') };
 		expect(unparkStatus(none, 's-parked')).toBeNull();
+	});
+});
+
+describe('completed', () => {
+	const status: FieldDef = {
+		key: 'native:status',
+		name: 'Status',
+		kind: 'status',
+		ordered: true,
+		editable: true,
+		appliesTo: [],
+		options: [
+			{ id: 's-todo', label: 'To do', position: 0, category: 'toDo' },
+			{ id: 's-done', label: 'Done', position: 1, category: 'done' },
+			{ id: 's-wont', label: "Won't do", position: 2, category: 'canceled' }
+		]
+	};
+	const reg = registry([status]);
+	const now = new Date('2026-12-09T12:00:00Z');
+	const closed = (st: string, daysAgo: number, iid: number) =>
+		item({ 'native:status': opt(st) }, { iid, state: 'closed', closedAt: new Date(now.getTime() - daysAgo * 86_400_000).toISOString() });
+
+	it('lists done (not canceled) issues of the last N days, newest first', () => {
+		const items = [closed('s-done', 3, 1), closed('s-done', 0.2, 2), closed('s-nope', 1, 3), closed('s-done', 8, 4), item({ 'native:status': opt('s-todo') }, { iid: 5 })];
+		expect(recentlyCompleted(items, reg, 7, now).map((i) => i.iid)).toEqual([2, 1]);
+	});
+
+	it('says when, in days', () => {
+		expect(completedAgo(closed('s-done', 0.1, 1), now)).toBe('today');
+		expect(completedAgo(closed('s-done', 1, 1), now)).toBe('yesterday');
+		expect(completedAgo(closed('s-done', 4, 1), now)).toBe('4 days ago');
+	});
+
+	it('completes with the first done status', () => {
+		expect(doneStatus(status)?.id).toBe('s-done');
+		expect(doneStatus({ ...status, options: status.options!.filter((o) => o.category !== 'done') })).toBeNull();
+	});
+
+	it('drops status rules from the filter, keeping the rest', () => {
+		const isStatus = (r: { field?: string }) => r.field === 'native:status';
+		const f: FilterGroup = {
+			op: 'and',
+			rules: [
+				{ field: { field: 'native:type' }, cmp: 'noneOf', value: ['Epic'] },
+				{ field: { field: 'native:status' }, cmp: 'noneOf', value: ['category:done'] },
+				{ op: 'or', rules: [{ field: { field: 'native:status' }, cmp: 'anyOf', value: ['x'] }] },
+				{ op: 'or', rules: [{ field: { name: 'Priority' }, cmp: 'anyOf', value: ['High'] }, { field: { field: 'native:status' }, cmp: 'anyOf', value: ['y'] }] }
+			]
+		};
+		expect(withoutStatusRules(f, isStatus)).toEqual({
+			op: 'and',
+			rules: [
+				{ field: { field: 'native:type' }, cmp: 'noneOf', value: ['Epic'] },
+				{ op: 'or', rules: [{ field: { name: 'Priority' }, cmp: 'anyOf', value: ['High'] }] }
+			]
+		});
 	});
 });

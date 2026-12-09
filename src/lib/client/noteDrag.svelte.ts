@@ -1,14 +1,17 @@
 /**
- * Dragging sticky notes on a prioritization board, shared by the canvas and the Parked box so a note
- * can be dragged from one to the other. Pointer events, not HTML drag and drop: the note follows the
+ * Dragging sticky notes on a prioritization board, shared by the canvas and the boxes beside it
+ * (Parked, Completed) so a note can be dragged from one to another. Pointer events, not HTML drag and drop: the note follows the
  * pointer freely and the drop target is whatever is under it.
  *
  * Drop targets are marked in the DOM: `data-drop="cell"` with `data-x` / `data-y` (the cell's option
- * ids) or `data-drop="parked"`. The component that owns the window listeners (StickyCanvas) calls
- * move / up / cancel / key; anything that holds notes calls down.
+ * ids), or `data-drop="bucket"` with `data-bucket` (a box beside the plane: parked, completed).
+ * The component that owns the window listeners (StickyCanvas) calls move / up / cancel / key;
+ * anything that holds notes calls down.
  */
-export type DropTarget = { kind: 'cell'; x: string; y: string } | { kind: 'parked' };
-export type DragSource = 'canvas' | 'parked';
+/** The boxes beside the plane that notes can be dropped in and dragged out of */
+export type Bucket = 'parked' | 'completed';
+export type DropTarget = { kind: 'cell'; x: string; y: string } | { kind: 'bucket'; bucket: Bucket };
+export type DragSource = 'canvas' | Bucket;
 
 export interface ActiveDrag {
 	id: string;
@@ -23,15 +26,17 @@ export interface ActiveDrag {
 const THRESHOLD = 5;
 
 export function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
-	if (!a || !b || a.kind !== b.kind) return false;
-	return a.kind === 'parked' || (b.kind === 'cell' && a.x === b.x && a.y === b.y);
+	if (!a || !b) return false;
+	if (a.kind === 'bucket') return b.kind === 'bucket' && a.bucket === b.bucket;
+	return b.kind === 'cell' && a.x === b.x && a.y === b.y;
 }
 
 /** The drop target at a point on screen: the nearest marked element under it. */
 export function targetAt(px: number, py: number): DropTarget | null {
 	const el = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-drop]');
 	if (!el) return null;
-	if (el.dataset.drop === 'parked') return { kind: 'parked' };
+	const bucket = el.dataset.bucket;
+	if (el.dataset.drop === 'bucket' && (bucket === 'parked' || bucket === 'completed')) return { kind: 'bucket', bucket };
 	if (el.dataset.drop === 'cell' && el.dataset.x && el.dataset.y) return { kind: 'cell', x: el.dataset.x, y: el.dataset.y };
 	return null;
 }

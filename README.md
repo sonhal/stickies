@@ -372,6 +372,16 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   statuses), in the **To do** category: it stays an open issue, so it is always loaded however long it is parked
   (closed ones only go back `CLOSED_DAYS_MAX` days). Until the status exists the box says so. Leave
   `parkedStatus` out of the config for no box.
+- **Completed.** Under Parked, a **Completed** box lists the issues completed in the last `completedDays`
+  (default 7) days, newest first, with when ("today", "yesterday", "3 days ago"): a quick reference at standup.
+  It uses the page's own filter and scope (the same epic, type and team rules) with only the status rules
+  left out, since the board itself hides done issues. Only *Done*-category statuses count; *Won't do* is not
+  listed. Drop a note on the box to complete it (status becomes the first *Done* status, which closes the
+  issue in GitLab); drag a card back onto a cell to reopen it (status back to the first *To do* status, with
+  that cell's values). Closed issues only load `CLOSED_DAYS_MAX` days back (default 30), so keep
+  `completedDays` at or under that. Leave `completedDays` out of the config for no box. On a 1080p screen
+  the box can sit below the fold of the right panel, which scrolls on its own: scroll the panel down first,
+  then drag.
 - Read-only screens (the kiosk without `KIOSK_EDIT`) can't drag or create; a field that can't be edited
   turns dragging off. A matrix with a number or date axis has no fixed values to snap to and is drawn as
   the 2×2 quadrant board instead, with one-line cards. Logic: [`src/lib/query/canvas.ts`](src/lib/query/canvas.ts),

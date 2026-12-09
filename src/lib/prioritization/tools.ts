@@ -38,6 +38,7 @@ const valueEffort: ToolType<ValueEffortInstance> = {
 		},
 		label: 'Value vs effort matrix',
 		parkedStatus: i.parkedStatus,
+		completedDays: i.completedDays,
 		// Quick wins first, then big bets, fill-ins, and what to reconsider
 		walkOrder: ['lowHigh', 'highHigh', 'lowLow', 'highLow']
 	})
