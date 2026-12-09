@@ -25,14 +25,16 @@
 		 * whenever the countdown restarts, and the pause/play control.
 		 */
 		cycle?: { seconds: number; paused: boolean; run: number; ontoggle: () => void } | null;
+		/** How to change the board, shown under the start button (e.g. drag notes, double-click to add) */
+		howTo?: string;
 	}
 
-	let { issue, slot, epicTitle, quadrantName, firstQuadrant, facts, position, total, onprev, onnext, onclose, children, cycle = null }: Props =
+	let { issue, slot, epicTitle, quadrantName, firstQuadrant, facts, position, total, onprev, onnext, onclose, children, cycle = null, howTo = '' }: Props =
 		$props();
 </script>
 
 <!-- While it cycles on its own, don't announce every change (WCAG 2.2.2): pause to get them back. -->
-<section class="panel" aria-label="Now discussing" aria-live={cycle && !cycle.paused ? 'off' : 'polite'}>
+<section class="panel" class:idle={!issue} aria-label="Now discussing" aria-live={cycle && !cycle.paused ? 'off' : 'polite'}>
 	<nav class="walk">
 		<button onclick={onprev} disabled={total === 0} aria-label="Previous issue (left arrow)">←</button>
 		<span class="pos">
@@ -53,8 +55,26 @@
 		{/if}
 		{#if issue}
 			<button class="close" onclick={onclose} aria-label="Close (Escape)">×</button>
+		{:else}
+			<!-- Nothing selected: just this row, so the boxes below stay on screen. -->
+			<button
+				class="primary start"
+				onclick={onnext}
+				disabled={total === 0}
+				title="Walk through the board one issue at a time, starting with {firstQuadrant}. ← → move, Esc closes; or click any note."
+				aria-describedby="walk-how"
+			>
+				Start
+			</button>
 		{/if}
 	</nav>
+	{#if !issue}
+		<p id="walk-how" class="visually-hidden">
+			Walk through the board one issue at a time, starting with {firstQuadrant}. Use left and right arrows to move, Escape to
+			close, or click any note. {howTo}
+			{#if cycle?.paused}Auto-cycle is paused: pick an issue or press play to carry on.{/if}
+		</p>
+	{/if}
 	{#if cycle}
 		<div class="progress" class:paused={cycle.paused || !issue} aria-hidden="true">
 			{#key `${issue?.id}:${cycle.run}:${cycle.paused}`}
@@ -93,15 +113,6 @@
 				{issue.descriptionTruncated ? 'Read the rest in GitLab ↗' : 'Open in GitLab ↗'}
 			</a>
 		{/if}
-	{:else}
-		<div class="start">
-			<p>Walk through the board one issue at a time, starting with <strong>{firstQuadrant}</strong>.</p>
-			<button class="primary" onclick={onnext} disabled={total === 0}>Start</button>
-			<p class="hint">
-				Use ← → to move, Esc to close. Or click any dot.
-				{#if cycle?.paused}Auto-cycle is paused: pick an issue or press ▶ to carry on.{/if}
-			</p>
-		</div>
 	{/if}
 </section>
 
@@ -252,8 +263,25 @@
 		font-weight: 600;
 		text-decoration: none;
 	}
-	.start {
-		color: var(--text-secondary);
+	.panel.idle {
+		min-height: 0;
+		padding-bottom: 12px;
+	}
+	.idle .walk {
+		padding-bottom: 0;
+		margin-bottom: 0;
+		border-bottom: 0;
+	}
+	.idle .progress {
+		margin: 10px 0 0;
+	}
+	.walk .start {
+		width: auto;
+		height: 30px;
+		margin-left: auto;
+		padding: 0 16px;
+		border: 0;
+		background: var(--accent);
 	}
 	.primary {
 		padding: 8px 18px;
@@ -263,9 +291,5 @@
 		color: #fff;
 		font-weight: 600;
 		cursor: pointer;
-	}
-	.hint {
-		font-size: 13px;
-		color: var(--text-muted);
 	}
 </style>

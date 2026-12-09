@@ -349,12 +349,56 @@ returns to the config). There's no Display menu: the tool's config decides the l
 [`tools.ts`](src/lib/prioritization/tools.ts). A 2×2 type only needs `toMatrix()`; a type drawn differently
 gets its own `renderer` value and component in `ToolPage.svelte`. Nothing in views changes.
 
-**How a 2×2 is drawn.** Each issue is a one-line card: epic color bar, title, status dot (plus the status
-name when the card is wide enough; the full title and both axis values are in the tooltip). Inside each
-quadrant, cards sit on a grid by their axis values: higher x further right, higher y further up (flipped
-for an inverted axis). Only positions that have issues get a row or column; a numeric axis with more than
-4 distinct values in a quadrant is merged into 4 ranges. About 12 cards fit per column on a 900 px tall
-screen before a quadrant scrolls.
+**How it's drawn: a sticky-note canvas.** When both axes are option fields (Priority × Effort), the
+board is one plane with a faint band for each option: a row per y option (highest on top) and a column
+per x option (least effort on the left), with the quadrants as tinted regions of whole bands on top. Each
+issue is a sticky note in the cell of its two values: the full title (up to 4 lines, 15 px), epic color,
+reference, status dot and assignees. With four efforts × four priorities, about 20 notes fit on a 1080p screen
+with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar shown the last row scrolls a little.
+
+- **Drag a note anywhere.** It follows the mouse, the cell under it and its row and column labels light
+  up, and on drop it snaps into that cell and the changed values are saved to GitLab at once (like any
+  edit: optimistic, rolled back with a message if GitLab refuses, `Ctrl/⌘ Z` undoes). `Esc` or dropping
+  outside the plane cancels. A note that moved pulses once so everyone sees where it went.
+- **`Alt+↑/↓`** moves the selected note one priority up or down, **`Alt+←/→`** to less or more effort.
+- **Double-click empty space** in a cell for a blank note: type a title, `Enter` creates the issue in GitLab
+  with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several teams, a picker on the
+  note chooses the project (it remembers the last one).
+- **Parked.** Issues with the tool's `parkedStatus` (default `Parked`, matched by name) leave the matrix and
+  are listed in a **Parked** box under the epic legend: a small card each (title, priority, effort), scrolling
+  after about six, to read over at standup or planning. Drop a note on the box to park it (its status becomes
+  Parked); drag a card from the box onto a cell to pick it up again (status back to the first other *To do*
+  status, with that cell's priority and effort). Create the status in GitLab first (one of the group's work item
+  statuses), in the **To do** category: it stays an open issue, so it is always loaded however long it is parked
+  (closed ones only go back `CLOSED_DAYS_MAX` days). Until the status exists the box says so. Leave
+  `parkedStatus` out of the config for no box.
+- **How long it's been In progress.** A note whose status is in GitLab's *In progress* category carries
+  tally marks: one per whole week, the fifth struck through the other four, at most three groups (then a
+  `+`). All of a note's marks share one colour that gets redder with age, fastest in the first weeks and still
+  creeping up after the marks stop at 15 (fully red at half a year), so work that has sat for a while
+  stands out across the room. Moving between statuses in that category (In progress → In review, Blocked)
+  keeps the clock running; leaving it (To do, Done) restarts it. Other notes have no marks, and a note under
+  a week has none yet. GitLab keeps no "since" date on the status, so the board reads it from the item's
+  activity (the system note GitLab adds on each status change, e.g. "set status to **In progress**"), only
+  for In progress notes, through `/api/items/progress`, cached per item and status
+  ([`progress.ts`](src/lib/server/gitlab/progress.ts)). It matches the status *name* after the word
+  "status", not one exact sentence; if an item's activity has no such entry (e.g. it went In progress
+  before your GitLab had statuses), it shows no marks. The issue id moved off the note to make room: it is
+  in the note's tooltip and the side panel.
+- **Completed.** Under Parked, a **Completed** box lists the issues completed in the last `completedDays`
+  (default 7) days, newest first, with when ("today", "yesterday", "3 days ago"): a quick reference at standup.
+  It uses the page's own filter and scope (the same epic, type and team rules) with only the status rules
+  left out, since the board itself hides done issues. Only *Done*-category statuses count; *Won't do* is not
+  listed. Drop a note on the box to complete it (status becomes the first *Done* status, which closes the
+  issue in GitLab); drag a card back onto a cell to reopen it (status back to the first *To do* status, with
+  that cell's values). Closed issues only load `CLOSED_DAYS_MAX` days back (default 30), so keep
+  `completedDays` at or under that. Leave `completedDays` out of the config for no box. On a 1080p screen
+  the box can sit below the fold of the right panel, which scrolls on its own: scroll the panel down first,
+  then drag.
+- Read-only screens (the kiosk without `KIOSK_EDIT`) can't drag or create; a field that can't be edited
+  turns dragging off. A matrix with a number or date axis has no fixed values to snap to and is drawn as
+  the 2×2 quadrant board instead, with one-line cards. Logic: [`src/lib/query/canvas.ts`](src/lib/query/canvas.ts),
+  drawing: [`StickyCanvas.svelte`](src/lib/components/StickyCanvas.svelte).
 
 **Older matrix views.** Views used to have a Matrix layout. A personal view or share link that still has it
 opens as a list with a notice pointing to Prioritization; saving the view clears the notice.

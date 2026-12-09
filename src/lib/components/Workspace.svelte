@@ -5,6 +5,7 @@
 	import { getUi } from '$lib/client/ui.svelte';
 	import { encodeView } from '$lib/client/share';
 	import { runView, type ItemGroup } from '$lib/query/engine';
+	import { withoutStatusRules } from '$lib/query/canvas';
 	import { impliedValues, withFilter } from '$lib/query/edit';
 	import type { ViewDefinition, ViewScope } from '$lib/query/types';
 	import { resolveField } from '$lib/fields/registry';
@@ -57,6 +58,20 @@
 		return force ? { ...effective, display: { ...effective.display, showEmptyGroups: true } } : effective;
 	});
 	const result = $derived(runView(board.items, runDef, ctx, { search, byId: board.byId }));
+	/**
+	 * A prioritization board's Completed box: what the board would show if its status rules didn't
+	 * hide done issues (same scope, epic, type and other rules, and search).
+	 */
+	const anyStatus = $derived(
+		effective.layout === 'matrix' && effective.matrix?.completedDays
+			? runView(
+					board.items,
+					{ ...runDef, filter: withoutStatusRules(effective.filter, (r) => resolveField(board.reg, r)?.key === 'native:status') },
+					ctx,
+					{ search, byId: board.byId }
+				).items
+			: []
+	);
 	const properties = $derived(
 		effective.display.properties.map((p) => resolveField(board.reg, p)).filter((f): f is FieldDef => !!f)
 	);
@@ -137,6 +152,7 @@
 			<MatrixLayout
 				view={effective}
 				items={result.items}
+				{anyStatus}
 				selectedId={ui.selectedId}
 				onselect={(id) => (ui.selectedId = id)}
 				details={matrixDetails}

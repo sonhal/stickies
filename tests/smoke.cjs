@@ -45,6 +45,25 @@ step('sign in through OAuth', async (p) => {
 	await p.waitForSelector('nav[aria-label="Board navigation"]');
 });
 
+// Before any step changes statuses or moves notes: it reads the fake's seeded history
+step('matrix canvas: In progress notes carry a weekly tally from their GitLab activity; others none', async (p) => {
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	const note = (t) => p.locator('.canvas .note', { hasText: t });
+	await note('Nightly backfill job').locator('.tally').waitFor();
+	// Started 7.1 weeks ago in the fake: one struck group of five and two marks
+	const label = await note('Nightly backfill job').locator('.tally').getAttribute('aria-label');
+	if (!/^In progress for 7 weeks, since /.test(label)) throw new Error(`tally says ${label}`);
+	if ((await note('Nightly backfill job').locator('.tally svg').count()) !== 2) throw new Error('7 weeks should be two groups');
+	// Blocked is in the same category: its clock runs from when it went In progress
+	if (!(await note('Refunds are not idempotent').locator('.tally').getAttribute('aria-label')).startsWith('In progress for 2 weeks'))
+		throw new Error('blocked note lost its tally');
+	// Under a week, and To do: no marks; the issue id is in the tooltip, not on the note
+	if (await note('Checkout fails for EU customers').locator('.tally').count()) throw new Error('a 4-day-old start has marks');
+	if (await note('Import fails on files over 2 GB').locator('.tally').count()) throw new Error('a To do note has marks');
+	if ((await note('Import fails on files over 2 GB').locator('.foot').textContent()).includes('#')) throw new Error('issue id still on the note');
+	if (!(await note('Import fails on files over 2 GB').getAttribute('title')).includes('data#302')) throw new Error('issue id missing from the tooltip');
+});
+
 step('matrix (priority × effort) renders quadrants and the walk-through', async (p) => {
 	await open(p, '/p/priority-effort');
 	await p.waitForSelector('[aria-label="Value vs effort matrix"]');
@@ -53,8 +72,170 @@ step('matrix (priority × effort) renders quadrants and the walk-through', async
 	await p.waitForSelector('.note.selected');
 });
 
+step('matrix canvas: drag a note to another cell writes both values; Esc cancels a drag', async (p) => {
+	// The team TV: the whole plane on screen, so the mouse can reach every cell
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[aria-label="Value vs effort matrix"] [data-cell]');
+	// The cell a note is in: its band ids, and the labels of its row and column
+	const where = (title) =>
+		p.evaluate((t) => {
+			const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+			const c = n?.closest('[data-cell]');
+			return c ? `${c.dataset.y}|${c.dataset.x}` : null;
+		}, title);
+	const title = await p.locator('.canvas .note .title').last().textContent();
+	const before = await where(title);
+	// The first cell (highest priority, least effort) that isn't the note's own
+	const cells = p.locator('[data-cell]');
+	let target = 0;
+	while ((await cells.nth(target).getAttribute('data-y')) + '|' + (await cells.nth(target).getAttribute('data-x')) === before) target++;
+	const want = `${await cells.nth(target).getAttribute('data-y')}|${await cells.nth(target).getAttribute('data-x')}`;
+	const drag = async (escape) => {
+		const nb = await p.locator('.canvas .note', { hasText: title }).boundingBox();
+		const tb = await cells.nth(target).boundingBox();
+		await p.mouse.move(nb.x + 30, nb.y + 20);
+		await p.mouse.down();
+		await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height - 15, { steps: 10 });
+		if (!(await p.locator('.note.ghost').count())) throw new Error('no drag ghost');
+		if (!(await p.locator('.cell.target').count())) throw new Error('target cell not highlighted');
+		if (escape) await p.keyboard.press('Escape');
+		await p.mouse.up();
+	};
+	await drag(true);
+	if ((await where(title)) !== before) throw new Error('Esc did not cancel the drag');
+	await drag(false);
+	await p.waitForFunction(([t, w]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		const c = n?.closest('[data-cell]');
+		return c && `${c.dataset.y}|${c.dataset.x}` === w;
+	}, [title, want]);
+	// Saved in GitLab: still there after a reload
+	await p.waitForTimeout(300);
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[data-cell]');
+	if ((await where(title)) !== want) throw new Error(`dropped note not saved: ${await where(title)} != ${want}`);
+	// Alt+↓ moves the selected note one priority down
+	await p.locator('.canvas .note', { hasText: title }).click();
+	const y0 = (await where(title)).split('|')[0];
+	await p.keyboard.press('Alt+ArrowDown');
+	await p.waitForFunction(([t, y]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		return n && n.closest('[data-cell]').dataset.y !== y;
+	}, [title, y0]);
+	await p.setViewportSize(size);
+});
+
+step('matrix canvas: drop a note on the Parked box parks it; drag it back onto a cell unparks it', async (p) => {
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	await p.waitForSelector('[data-bucket="parked"] [data-item]');
+	const parked = () => p.locator('[data-bucket="parked"] .card .title').allTextContents();
+	const onCanvas = (t) => p.locator('.canvas .note', { hasText: t }).count();
+	const drag = async (from, to, dx = 0, dy = 0) => {
+		const a = await from.boundingBox();
+		const b = await to.boundingBox();
+		await p.mouse.move(a.x + 25, a.y + 12);
+		await p.mouse.down();
+		await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 10 });
+		await p.mouse.up();
+	};
+	// The seeded parked issues are in the box, not on the canvas
+	const first = (await parked())[0];
+	if (!first || (await onCanvas(first))) throw new Error('parked issues should be in the box only');
+	// Park a canvas note
+	const title = await p.locator('.canvas .note .title').first().textContent();
+	await drag(p.locator('.canvas .note', { hasText: title }), p.locator('[data-bucket="parked"]'));
+	await p.waitForFunction((t) => [...document.querySelectorAll('[data-bucket="parked"] .card .title')].some((e) => e.textContent === t), title);
+	if (await onCanvas(title)) throw new Error('parked note still on the canvas');
+	// Unpark it into the bottom-right cell: back to To do, with that cell's values
+	const cell = p.locator('[data-cell]').last();
+	const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+	await drag(p.locator('[data-bucket="parked"] .card', { hasText: title }), cell, 0, 20);
+	await p.waitForFunction(([t, w]) => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === t);
+		const c = n?.closest('[data-cell]');
+		return c && `${c.dataset.y}|${c.dataset.x}` === w;
+	}, [title, want]);
+	if ((await parked()).includes(title)) throw new Error('unparked note still in the box');
+	const status = await p.locator('.canvas .note', { hasText: title }).locator('.status-label').textContent();
+	if (status !== 'To do') throw new Error(`unparked status is ${status}`);
+	// Saved: still unparked after a reload
+	await p.waitForTimeout(300);
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	await p.waitForSelector('[data-cell]');
+	if (!(await onCanvas(title)) || (await parked()).includes(title)) throw new Error('unpark not saved');
+	await p.setViewportSize(size);
+});
+
+step('matrix canvas: the Completed box lists the last 7 days; drop a note there to complete it, drag back to reopen', async (p) => {
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	const box = p.locator('[data-bucket="completed"]');
+	await box.waitFor();
+	const done = () => box.locator('.card .title').allTextContents();
+	// Done half a day ago: listed; done 20 days ago: not (the board's own filter hides both)
+	const listed = await done();
+	if (!listed.includes('Rotate the payment provider keys')) throw new Error(`recent done issue missing: ${listed}`);
+	if (listed.includes('Columnar storage spike')) throw new Error('20-day-old done issue listed');
+	// At 1080p the box sits below the fold of the right panel, which scrolls on its own
+	await box.scrollIntoViewIfNeeded();
+	const drag = async (from, to, dy = 0) => {
+		const a = await from.boundingBox();
+		const b = await to.boundingBox();
+		await p.mouse.move(a.x + 25, a.y + 12);
+		await p.mouse.down();
+		await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + dy, { steps: 10 });
+		await p.mouse.up();
+	};
+	const title = await p.locator('.canvas .note .title').nth(1).textContent();
+	await drag(p.locator('.canvas .note', { hasText: title }), box);
+	await p.waitForFunction((t) => [...document.querySelectorAll('[data-bucket="completed"] .card .title')].some((e) => e.textContent === t), title);
+	if (await p.locator('.canvas .note', { hasText: title }).count()) throw new Error('completed note still on the canvas');
+	const meta = await box.locator('.card', { hasText: title }).locator('.meta').textContent();
+	if (!meta.includes('today')) throw new Error(`completed card says ${meta}`);
+	// Reopen it onto the first cell: To do again, with that cell's values
+	const cell = p.locator('[data-cell]').first();
+	await drag(box.locator('.card', { hasText: title }), cell, 20);
+	await p.waitForSelector(`.canvas .note:has-text("${title}")`);
+	if ((await done()).includes(title)) throw new Error('reopened note still in the Completed box');
+	const status = await p.locator('.canvas .note', { hasText: title }).locator('.status-label').textContent();
+	if (status !== 'To do') throw new Error(`reopened status is ${status}`);
+	await p.setViewportSize(size);
+});
+
+step('matrix canvas: double-click empty space, type a title, Enter creates an issue there', async (p) => {
+	// The team TV: the whole plane on screen, so the mouse can reach every cell
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await open(p, '/p/priority-effort');
+	await p.waitForSelector('[data-cell]');
+	const cell = p.locator('[data-cell]').first();
+	const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+	const box = await cell.boundingBox();
+	await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+	await p.waitForSelector('.draft textarea:focus');
+	await p.keyboard.press('Escape');
+	if (await p.locator('.draft').count()) throw new Error('Esc did not cancel the new note');
+	await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+	await p.keyboard.type('Smoke sticky note');
+	await p.keyboard.press('Enter');
+	await p.waitForSelector('.canvas .note:has-text("Smoke sticky note")');
+	const at = await p.evaluate(() => {
+		const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === 'Smoke sticky note');
+		const c = n.closest('[data-cell]');
+		return `${c.dataset.y}|${c.dataset.x}`;
+	});
+	if (at !== want) throw new Error(`new note landed in ${at}, not ${want}`);
+	if (await p.locator('.draft').count()) throw new Error('draft still open');
+	await p.setViewportSize(size);
+});
+
 step('prioritization: the filter is in the URL (?f=), ?status= is a shorthand for its Status rules', async (p) => {
-	const labels = async () => new Set(await p.locator('.note .status-label').allInnerTexts());
+	const labels = async () => new Set(await p.locator('.note .status-label').allTextContents());
 	const params = () => new URL(p.url()).searchParams;
 	// Default: the config filter hides done and canceled
 	await open(p, '/p/priority-effort');

@@ -39,7 +39,16 @@ group.labels.nodes.push(
 	{ id: 'gid://gitlab/GroupLabel/305', title: 'area::data', color: '#8f6fd6' },
 	{ id: 'gid://gitlab/GroupLabel/306', title: 'tech debt', color: '#e2a03f' }
 );
+// Four efforts, biggest first like the other options (GitLab's order is the ranking): X-Large, Large, Medium, Small
+group.customFields.nodes
+	.find((f) => f.name === 'Effort')
+	.selectOptions.unshift({ id: 'gid://gitlab/Issuables::CustomFieldSelectOption/84', value: 'X-Large' });
 
+// "Parked": a custom status in the To do category (open), for work put aside for now. The
+// prioritization board lists it in its own box, off the canvas.
+for (const t of group.workItemTypes.nodes.filter((t) => t.name === 'Issue'))
+	for (const d of t.widgetDefinitions ?? [])
+		d.allowedStatuses?.push({ id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/32', name: 'Parked', color: '#8a6d3b', category: 'TO_DO' });
 const users = Object.fromEntries(group.groupMembers.nodes.map((m) => [m.user.id, m.user]));
 const statuses = new Map();
 for (const t of group.workItemTypes.nodes)
@@ -66,7 +75,8 @@ const S = {
 	doing: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/2',
 	done: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/3',
 	wont: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/4',
-	blocked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/31'
+	blocked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/31',
+	parked: 'gid://gitlab/WorkItems::Statuses::Custom::Status/32'
 };
 const PRIO = fieldsById['gid://gitlab/Issuables::CustomField/7'];
 const EFFORT = fieldsById['gid://gitlab/Issuables::CustomField/8'];
@@ -120,7 +130,7 @@ const issues = [
 	['acme/platform/api', 'Retry webhook deliveries with backoff', E1, 'High', 'Large', S.todo, 3],
 	['acme/platform/web', 'New card form with inline validation', E1, 'High', 'Medium', S.doing, 3],
 	['acme/platform/api', 'Refunds are not idempotent', E1, 'Critical', 'Small', S.blocked, 2],
-	['acme/platform/api', 'Remove the legacy payment adapter', E1, 'Low', 'Large', S.todo, 5],
+	['acme/platform/api', 'Remove the legacy payment adapter', E1, 'Low', 'X-Large', S.todo, 5],
 	['acme/platform/web', 'Welcome checklist on the dashboard', E2, 'Medium', 'Medium', S.todo, 2],
 	['acme/platform/web', 'Invite teammates from the empty state', E2, 'High', 'Small', S.doing, 1],
 	['acme/platform/api', 'Sign in with a magic link', E2, 'Medium', 'Large', S.triage, null],
@@ -128,14 +138,18 @@ const issues = [
 	['acme/platform/api', 'Trace ids in every log line', E3, 'Medium', 'Small', S.doing, 2],
 	['acme/platform/api', 'Alert on queue depth', E3, 'High', 'Small', S.todo, 1],
 	['acme/platform/web', 'Error budget dashboard', E3, 'Low', 'Medium', S.todo, 3],
-	['acme/platform/data', 'Export reports as CSV', E4, 'High', 'Large', S.todo, 8],
+	['acme/platform/data', 'Export reports as CSV', E4, 'High', 'X-Large', S.todo, 8],
 	['acme/platform/data', 'Nightly backfill job', E4, 'Medium', 'Medium', S.doing, 3],
 	['acme/platform/data', 'Import fails on files over 2 GB', E4, 'Critical', 'Small', S.todo, 1],
 	['acme/platform/api', 'Rate limit the public search endpoint', null, 'High', 'Small', S.todo, 2],
 	['acme/platform/web', 'Dark mode for the settings page', null, 'Low', 'Small', S.todo, 1],
 	['acme/platform/web', 'Upgrade the charting library', null, 'Medium', null, S.triage, 2],
 	['acme/platform/api', 'Slow query on the audit log', null, null, null, S.triage, null],
-	['acme/platform/data', 'Saved search alerts', null, 'Medium', 'Medium', S.todo, null]
+	['acme/platform/data', 'Saved search alerts', null, 'Medium', 'Medium', S.todo, null],
+	// Parked for now: off the canvas, listed in the board's Parked box
+	['acme/platform/web', 'Offline mode for the mobile web app', E2, 'Medium', 'X-Large', S.parked, 8],
+	['acme/platform/api', 'GraphQL subscriptions for order updates', E1, 'Low', 'Large', S.parked, 5],
+	['acme/platform/data', 'Move reporting to a columnar warehouse', E4, 'High', 'X-Large', S.parked, 13]
 ];
 issues.forEach(([path, title, parent, prio, effort, status, weight], i) => {
 	makeItem({
@@ -168,7 +182,7 @@ const EXTRA = Math.max(0, Math.min(500, Number(process.env.FAKE_GITLAB_EXTRA ?? 
 	const verbs = ['Refactor', 'Document', 'Speed up', 'Add tests for', 'Clean up', 'Monitor', 'Simplify', 'Migrate', 'Audit', 'Cache'];
 	const things = ['the billing service', 'user settings', 'the search index', 'report exports', 'the admin panel', 'webhooks', 'session handling', 'the import pipeline', 'email templates', 'feature flags', 'the public API docs', 'background jobs'];
 	const prios = ['Critical', 'High', 'Medium', 'Low'];
-	const efforts = ['Small', 'Medium', 'Large'];
+	const efforts = ['Small', 'Medium', 'Large', 'X-Large'];
 	const statuses = [S.todo, S.todo, S.doing, S.doing, S.blocked, S.triage];
 	const paths = ['acme/platform/api', 'acme/platform/web', 'acme/platform/data'];
 	const epics = [E1, E2, E3, E4, null];
@@ -289,6 +303,7 @@ function applyUpdate(input) {
 	if (input.title !== undefined) raw.title = input.title;
 	if (input.descriptionWidget && typeof input.descriptionWidget.description === 'string') d.desc = input.descriptionWidget.description;
 	if (input.statusWidget) {
+		if (d.status !== input.statusWidget.status) addStatusNote(raw.id, input.statusWidget.status);
 		d.status = input.statusWidget.status;
 		const cat = statuses.get(d.status)?.category;
 		raw.state = cat === 'DONE' || cat === 'CANCELED' ? 'CLOSED' : 'OPEN';
@@ -374,6 +389,30 @@ function addNote(itemId, body, authorId, discussionId = null, at = new Date().to
 		secret.internal = true;
 	}
 }
+/** GitLab's activity entry for a status change (a system note), as the board reads it back */
+function addStatusNote(itemId, statusId, at = new Date().toISOString()) {
+	const name = statuses.get(statusId)?.name;
+	if (!name) return;
+	const n = addNote(itemId, `set status to **${name}**`, 'gid://gitlab/User/101', null, at);
+	n.system = true;
+	n.userPermissions = { adminNote: false };
+}
+{
+	// Status history for what's in progress: started 0.5 to ~19 weeks ago, so the tally marks vary.
+	// One goes In progress → Blocked (same category: its clock keeps running); one went back to To do once.
+	const WEEKS = [0.5, 19.4, 2.5, 1.2, 4.2, 7.1, 9.5, 5.3];
+	const doing = [...items.values()].filter((r) => r.state === 'OPEN' && statuses.get(r._.status)?.category === 'IN_PROGRESS');
+	for (const [n, r] of doing.entries()) {
+		const days = WEEKS[n % WEEKS.length] * 7;
+		addStatusNote(r.id, S.todo, daysAgo(days + 20));
+		if (n === 2) {
+			addStatusNote(r.id, S.doing, daysAgo(days + 15));
+			addStatusNote(r.id, S.todo, daysAgo(days + 10));
+		}
+		addStatusNote(r.id, r._.status === S.blocked ? S.doing : r._.status, daysAgo(days));
+		if (r._.status === S.blocked) addStatusNote(r.id, S.blocked, daysAgo(days / 2));
+	}
+}
 const findNote = (id) => {
 	for (const list of discussions.values())
 		for (const d of list) {
@@ -441,9 +480,22 @@ const server = createServer(async (req, res) => {
 					const raw = items.get(v.id);
 					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'DESCRIPTION', description: raw._.desc }] } : null } });
 				}
+				case 'BoardStatusHistory': {
+					const raw = items.get(v.id);
+					// filter: ONLY_ACTIVITY, the newest `last`
+					const nodes = (discussions.get(v.id) ?? [])
+						.filter((d) => d.notes.every((x) => x.system))
+						.slice(-v.last)
+						.map((d) => ({ id: d.id, notes: { nodes: d.notes.map(({ id, body, createdAt, system }) => ({ id, body, createdAt, system })) } }));
+					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { nodes } }] } : null } });
+				}
 				case 'BoardComments': {
 					const raw = items.get(v.id);
-					const nodes = (discussions.get(v.id) ?? []).slice(0, v.first).map((d) => ({ id: d.id, notes: { nodes: d.notes } }));
+					// filter: ONLY_COMMENTS (no activity entries)
+					const nodes = (discussions.get(v.id) ?? [])
+						.filter((d) => d.notes.some((x) => !x.system))
+						.slice(0, v.first)
+						.map((d) => ({ id: d.id, notes: { nodes: d.notes } }));
 					return json(res, 200, {
 						data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { pageInfo: { hasNextPage: false }, nodes } }] } : null }
 					});
