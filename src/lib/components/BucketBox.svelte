@@ -117,6 +117,21 @@
 		background: color-mix(in srgb, var(--accent) 9%, var(--surface-1));
 		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 	}
+	/* Completed reads green at a glance, and lights up green when a note is over it */
+	.bucket[data-bucket='completed'] {
+		background: color-mix(in srgb, var(--ok) 7%, var(--surface-1));
+		border-color: color-mix(in srgb, var(--ok) 35%, var(--border));
+	}
+	.bucket[data-bucket='completed'] h2 {
+		color: var(--ok);
+	}
+	.bucket[data-bucket='completed'].incoming {
+		border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+	}
+	.bucket[data-bucket='completed'].over {
+		background: color-mix(in srgb, var(--ok) 14%, var(--surface-1));
+		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ok) 55%, transparent);
+	}
 	header {
 		display: flex;
 		align-items: baseline;
