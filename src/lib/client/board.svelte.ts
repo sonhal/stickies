@@ -5,7 +5,7 @@
 import { getContext, setContext } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { applyWrite, currentWriteValue, type WriteField, type WriteValue } from '$lib/fields/apply';
-import { EpicColors } from '$lib/colors';
+import { EpicColors, slotVar } from '$lib/colors';
 import { withEpics } from '$lib/fields/epic';
 import { canParent, formatValue, optionById, resolveField, statusOption } from '$lib/fields/registry';
 import type { BoardData, FieldDef, FieldKey, FieldRegistry, OptionDef, WorkItem } from '$lib/fields/types';
@@ -427,12 +427,16 @@ export class BoardState {
 	 * Items that an item of `childType` may sit under, following GitLab's hierarchy (Epic → Epic |
 	 * Issue, Issue → Task, as GitLab reports it): a task's parent is an issue, an issue's an epic.
 	 * `keep` (the current parent) stays in the list even when it isn't loaded, so it can be shown.
+	 * The likeliest parents come first, so a long list is usable before anything is typed: open
+	 * ones in `projectId` (the child's project), then other open ones, then closed ones; A–Z within.
 	 */
-	parentChoices(childType: string, keep?: string | null): OptionDef[] {
+	parentChoices(childType: string, keep?: string | null, projectId?: string | null): OptionDef[] {
+		const tier = (i: WorkItem) => (i.state === 'closed' ? 2 : projectId && i.projectId === projectId ? 0 : 1);
 		const out: OptionDef[] = this.items
 			.filter((i) => canParent(this.reg, i.type, childType))
-			.sort((a, b) => a.title.localeCompare(b.title))
-			.map((i, n) => ({ id: i.id, label: i.title, hint: i.ref, position: n }));
+			.map((i) => ({ i, t: tier(i) }))
+			.sort((a, b) => a.t - b.t || a.i.title.localeCompare(b.i.title))
+			.map(({ i }, n) => ({ id: i.id, label: i.title, hint: i.state === 'closed' ? `${i.ref} · closed` : i.ref, position: n }));
 		if (keep && !out.some((o) => o.id === keep)) {
 			const f = this.fieldsByKey.get('native:parent');
 			const o = f ? optionById(f, keep) : undefined;
@@ -440,6 +444,28 @@ export class BoardState {
 		}
 		return out;
 	}
+
+	/**
+	 * parentChoices for a picker: epics carry an "Epic" tag and their color (as in the sidebar), so
+	 * they stand out among issues and can be found by typing "epic".
+	 */
+	parentPicks(childType: string, keep?: string | null, projectId?: string | null): ParentPick[] {
+		return this.parentChoices(childType, keep, projectId).map((o) => {
+			const i = this.byId.get(o.id);
+			const epic = !!i && i.type.toLowerCase() === 'epic';
+			return { id: o.id, label: o.label, hint: o.hint, ...(epic && { badge: i.type, color: slotVar(this.colors.slotFor(i)) }) };
+		});
+	}
+}
+
+/** One parent in a picker (the shape of OptionPicker's PickOption) */
+export interface ParentPick {
+	id: string;
+	label: string;
+	hint?: string;
+	badge?: string;
+	/** A CSS color: the epic's swatch */
+	color?: string;
 }
 
 const KEY = Symbol('board');

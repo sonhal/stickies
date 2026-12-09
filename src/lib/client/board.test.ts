@@ -316,3 +316,37 @@ describe('BoardState.remove (delete)', () => {
 		expect(b.byId.has(other.id)).toBe(false);
 	});
 });
+
+describe('BoardState.parentChoices', () => {
+	function boardOf(items: WorkItem[]) {
+		const b = new BoardState({ items, registry: registry(), fetchedAt: null, stale: false, problem: null, groupLabel: 'g', closedDaysMax: 30 });
+		b.notify = () => {};
+		return b;
+	}
+
+	it('puts open parents in the child’s project first, then other open ones, then closed ones; A–Z within', () => {
+		const zApi = item({}, { title: 'Zeta', projectId: 'g/api' });
+		const aWeb = item({}, { title: 'Alpha', projectId: 'g/web' });
+		const bApi = item({}, { title: 'Beta', projectId: 'g/api' });
+		const closed = item({}, { title: 'Aardvark', projectId: 'g/api', state: 'closed', ref: 'g/api#9' });
+		const epic = item({}, { type: 'Epic', title: 'Not a task parent', projectId: null });
+		const b = boardOf([zApi, aWeb, closed, bApi, epic]);
+		const choices = b.parentChoices('Task', null, 'g/api');
+		expect(choices.map((o) => o.label)).toEqual(['Beta', 'Zeta', 'Alpha', 'Aardvark']);
+		expect(choices.at(-1)?.hint).toBe('g/api#9 · closed');
+		// With no project (e.g. an epic being created) it is open-then-closed, A–Z
+		expect(b.parentChoices('Task').map((o) => o.label)).toEqual(['Alpha', 'Beta', 'Zeta', 'Aardvark']);
+	});
+
+	it('parentPicks tags epics with their type and swatch color, and leaves issues plain', () => {
+		const epic = item({}, { type: 'Epic', title: 'Payments', projectId: null });
+		const issue = item({}, { title: 'Checkout', parentId: epic.id });
+		const b = boardOf([epic, issue]);
+		const [e] = b.parentPicks('Issue');
+		expect(e).toMatchObject({ id: epic.id, badge: 'Epic' });
+		expect(e.color).toMatch(/^var\(--/);
+		const [i] = b.parentPicks('Task');
+		expect(i.badge).toBeUndefined();
+		expect(i.color).toBeUndefined();
+	});
+});
