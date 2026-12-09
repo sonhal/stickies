@@ -45,6 +45,25 @@ step('sign in through OAuth', async (p) => {
 	await p.waitForSelector('nav[aria-label="Board navigation"]');
 });
 
+// Before any step changes statuses or moves notes: it reads the fake's seeded history
+step('matrix canvas: In progress notes carry a weekly tally from their GitLab activity; others none', async (p) => {
+	await open(p, '/p/priority-effort?sidebar=hidden');
+	const note = (t) => p.locator('.canvas .note', { hasText: t });
+	await note('Nightly backfill job').locator('.tally').waitFor();
+	// Started 7.1 weeks ago in the fake: one struck group of five and two marks
+	const label = await note('Nightly backfill job').locator('.tally').getAttribute('aria-label');
+	if (!/^In progress for 7 weeks, since /.test(label)) throw new Error(`tally says ${label}`);
+	if ((await note('Nightly backfill job').locator('.tally svg').count()) !== 2) throw new Error('7 weeks should be two groups');
+	// Blocked is in the same category: its clock runs from when it went In progress
+	if (!(await note('Refunds are not idempotent').locator('.tally').getAttribute('aria-label')).startsWith('In progress for 2 weeks'))
+		throw new Error('blocked note lost its tally');
+	// Under a week, and To do: no marks; the issue id is in the tooltip, not on the note
+	if (await note('Checkout fails for EU customers').locator('.tally').count()) throw new Error('a 4-day-old start has marks');
+	if (await note('Import fails on files over 2 GB').locator('.tally').count()) throw new Error('a To do note has marks');
+	if ((await note('Import fails on files over 2 GB').locator('.foot').textContent()).includes('#')) throw new Error('issue id still on the note');
+	if (!(await note('Import fails on files over 2 GB').getAttribute('title')).includes('data#302')) throw new Error('issue id missing from the tooltip');
+});
+
 step('matrix (priority × effort) renders quadrants and the walk-through', async (p) => {
 	await open(p, '/p/priority-effort');
 	await p.waitForSelector('[aria-label="Value vs effort matrix"]');

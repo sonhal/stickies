@@ -303,6 +303,7 @@ function applyUpdate(input) {
 	if (input.title !== undefined) raw.title = input.title;
 	if (input.descriptionWidget && typeof input.descriptionWidget.description === 'string') d.desc = input.descriptionWidget.description;
 	if (input.statusWidget) {
+		if (d.status !== input.statusWidget.status) addStatusNote(raw.id, input.statusWidget.status);
 		d.status = input.statusWidget.status;
 		const cat = statuses.get(d.status)?.category;
 		raw.state = cat === 'DONE' || cat === 'CANCELED' ? 'CLOSED' : 'OPEN';
@@ -388,6 +389,30 @@ function addNote(itemId, body, authorId, discussionId = null, at = new Date().to
 		secret.internal = true;
 	}
 }
+/** GitLab's activity entry for a status change (a system note), as the board reads it back */
+function addStatusNote(itemId, statusId, at = new Date().toISOString()) {
+	const name = statuses.get(statusId)?.name;
+	if (!name) return;
+	const n = addNote(itemId, `set status to **${name}**`, 'gid://gitlab/User/101', null, at);
+	n.system = true;
+	n.userPermissions = { adminNote: false };
+}
+{
+	// Status history for what's in progress: started 0.5 to ~11 weeks ago, so the tally marks vary.
+	// One goes In progress → Blocked (same category: its clock keeps running); one went back to To do once.
+	const WEEKS = [0.5, 11.3, 2.5, 1.2, 4.2, 7.1, 9.5, 5.3];
+	const doing = [...items.values()].filter((r) => r.state === 'OPEN' && statuses.get(r._.status)?.category === 'IN_PROGRESS');
+	for (const [n, r] of doing.entries()) {
+		const days = WEEKS[n % WEEKS.length] * 7;
+		addStatusNote(r.id, S.todo, daysAgo(days + 20));
+		if (n === 2) {
+			addStatusNote(r.id, S.doing, daysAgo(days + 15));
+			addStatusNote(r.id, S.todo, daysAgo(days + 10));
+		}
+		addStatusNote(r.id, r._.status === S.blocked ? S.doing : r._.status, daysAgo(days));
+		if (r._.status === S.blocked) addStatusNote(r.id, S.blocked, daysAgo(days / 2));
+	}
+}
 const findNote = (id) => {
 	for (const list of discussions.values())
 		for (const d of list) {
@@ -455,9 +480,22 @@ const server = createServer(async (req, res) => {
 					const raw = items.get(v.id);
 					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'DESCRIPTION', description: raw._.desc }] } : null } });
 				}
+				case 'BoardStatusHistory': {
+					const raw = items.get(v.id);
+					// filter: ONLY_ACTIVITY, the newest `last`
+					const nodes = (discussions.get(v.id) ?? [])
+						.filter((d) => d.notes.every((x) => x.system))
+						.slice(-v.last)
+						.map((d) => ({ id: d.id, notes: { nodes: d.notes.map(({ id, body, createdAt, system }) => ({ id, body, createdAt, system })) } }));
+					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { nodes } }] } : null } });
+				}
 				case 'BoardComments': {
 					const raw = items.get(v.id);
-					const nodes = (discussions.get(v.id) ?? []).slice(0, v.first).map((d) => ({ id: d.id, notes: { nodes: d.notes } }));
+					// filter: ONLY_COMMENTS (no activity entries)
+					const nodes = (discussions.get(v.id) ?? [])
+						.filter((d) => d.notes.some((x) => !x.system))
+						.slice(0, v.first)
+						.map((d) => ({ id: d.id, notes: { nodes: d.notes } }));
 					return json(res, 200, {
 						data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { pageInfo: { hasNextPage: false }, nodes } }] } : null }
 					});

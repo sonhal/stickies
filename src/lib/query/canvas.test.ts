@@ -11,7 +11,10 @@ import {
 	neighbourBand,
 	recentlyCompleted,
 	statusNamed,
+	tallyGroups,
+	tallyHeat,
 	unparkStatus,
+	weeksSince,
 	withoutStatusRules
 } from './canvas';
 import type { FilterGroup } from './types';
@@ -268,5 +271,31 @@ describe('completed', () => {
 				{ op: 'or', rules: [{ field: { name: 'Priority' }, cmp: 'anyOf', value: ['High'] }] }
 			]
 		});
+	});
+});
+
+describe('in progress tally', () => {
+	const now = new Date('2026-12-09T12:00:00Z');
+	const ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+	it('counts whole weeks', () => {
+		expect(weeksSince(ago(6.9), now)).toBe(0);
+		expect(weeksSince(ago(7), now)).toBe(1);
+		expect(weeksSince(ago(36), now)).toBe(5);
+		expect(weeksSince('not a date', now)).toBe(0);
+		expect(weeksSince(ago(-3), now)).toBe(0);
+	});
+	it('groups marks in fives and stops at the cap', () => {
+		expect(tallyGroups(0)).toEqual({ groups: [], more: false });
+		expect(tallyGroups(3)).toEqual({ groups: [3], more: false });
+		expect(tallyGroups(5)).toEqual({ groups: [5], more: false });
+		expect(tallyGroups(7)).toEqual({ groups: [5, 2], more: false });
+		expect(tallyGroups(15)).toEqual({ groups: [5, 5, 5], more: false });
+		expect(tallyGroups(22)).toEqual({ groups: [5, 5, 5], more: true });
+	});
+	it('gets redder with age', () => {
+		expect(tallyHeat(1)).toBe(0);
+		expect(tallyHeat(5)).toBeCloseTo(4 / 9);
+		expect(tallyHeat(10)).toBe(1);
+		expect(tallyHeat(30)).toBe(1);
 	});
 });

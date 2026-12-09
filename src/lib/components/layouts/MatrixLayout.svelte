@@ -98,6 +98,41 @@
 	const epicTitle = (i: WorkItem) => board.epicTitle(i);
 	const statusOf = (i: WorkItem) => board.status(i);
 
+	// ---- How long notes have been In progress (tally marks) -----------------------------------------
+	// Read from each item's GitLab activity by /api/items/progress, once per item and status: a status
+	// change asks again. Items the server leaves out (not In progress there yet) are asked again later.
+	let progress = $state<Record<string, { statusId: string; since: string | null }>>({});
+	const doing = $derived(
+		boardItems.flatMap((i) => {
+			const st = statusOf(i);
+			return st?.category === 'inProgress' ? [{ id: i.id, statusId: st.id }] : [];
+		})
+	);
+	$effect(() => {
+		if (!grid) return;
+		const ask = doing.filter((i) => progress[i.id]?.statusId !== i.statusId).slice(0, 80);
+		if (!ask.length) return;
+		const ctl = new AbortController();
+		fetch(`/api/items/progress?ids=${ask.map((i) => encodeURIComponent(i.id)).join(',')}`, {
+			headers: { accept: 'application/json' },
+			cache: 'no-store',
+			signal: ctl.signal
+		})
+			.then((r) => r.json())
+			.then((body: { ok?: boolean; since?: Record<string, string | null> } | null) => {
+				if (!body?.ok || !body.since) return;
+				const next = { ...untrack(() => progress) };
+				for (const i of ask) if (i.id in body.since) next[i.id] = { statusId: i.statusId, since: body.since[i.id] };
+				progress = next;
+			})
+			.catch(() => {});
+		return () => ctl.abort();
+	});
+	const inProgressSince = (i: WorkItem) => {
+		const p = progress[i.id];
+		return p && p.statusId === statusOf(i)?.id ? p.since : null;
+	};
+
 	function passesFocus(i: WorkItem) {
 		return focused.size === 0 || focused.has(board.colors.swatchKey(i));
 	}
@@ -403,6 +438,7 @@
 				oncreate={canCreate ? createNote : undefined}
 				projects={board.reg.projects}
 				{defaultProjectId}
+				{inProgressSince}
 			/>
 		{:else}
 			<QuadrantBoard

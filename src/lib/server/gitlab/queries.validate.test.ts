@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildSchema, parse, validate } from 'graphql';
-import { ALL_CAPABILITIES, COMMENTS_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
+import { ALL_CAPABILITIES, COMMENTS_QUERY, STATUS_HISTORY_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
 
 const SDL = /* GraphQL */ `
 	scalar Time
@@ -48,7 +48,7 @@ const SDL = /* GraphQL */ `
 	type NoteConnection { nodes: [Note] }
 	type Discussion { id: DiscussionID! notes: NoteConnection! }
 	type DiscussionConnection { pageInfo: PageInfo! nodes: [Discussion] }
-	type WorkItemWidgetNotes implements WorkItemWidget { type: WorkItemWidgetType discussions(first: Int, filter: NotesFilterType): DiscussionConnection }
+	type WorkItemWidgetNotes implements WorkItemWidget { type: WorkItemWidgetType discussions(first: Int, last: Int, filter: NotesFilterType): DiscussionConnection }
 
 	type WorkItemType { id: ID! name: String! }
 	type Namespace { id: ID! fullPath: ID! name: String! }
@@ -134,6 +134,10 @@ describe('work item fragment against a GitLab-shaped schema', () => {
 describe('comments query and mutation against a GitLab-shaped schema', () => {
 	// workItem(id:) is ID! in this subset; GitLab's is WorkItemID!. Swap for validation only.
 	const commentsSchema = buildSchema(SDL.replace('workItem(id: ID!)', 'workItem(id: WorkItemID!)'));
+	it('the status history query is valid', () => {
+		expect(validate(commentsSchema, parse(STATUS_HISTORY_QUERY)).map((e) => e.message)).toEqual([]);
+	});
+
 	it('the comments query is valid', () => {
 		expect(validate(commentsSchema, parse(COMMENTS_QUERY)).map((e) => e.message)).toEqual([]);
 	});

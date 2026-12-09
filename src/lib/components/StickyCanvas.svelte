@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
 	import { personName } from '$lib/fields/registry';
-	import { cellKey, groupByCell, type CanvasGrid } from '$lib/query/canvas';
+	import { cellKey, groupByCell, weeksSince, type CanvasGrid } from '$lib/query/canvas';
 	import type { Placed, ResolvedAxis } from '$lib/query/matrix';
 	import type { QuadrantKey } from '$lib/query/types';
 	import { slotVar, type ColorSlot } from '$lib/colors';
 	import type { OptionDef, ProjectRef, WorkItem } from '$lib/fields/types';
 	import Avatar from './ui/Avatar.svelte';
+	import Tally from './Tally.svelte';
 	import type { NoteDrag } from '$lib/client/noteDrag.svelte';
 
 	/**
@@ -43,6 +44,8 @@
 		oncreate?: (to: Target, title: string, projectId: string) => Promise<WorkItem | null>;
 		projects?: ProjectRef[];
 		defaultProjectId?: string;
+		/** Since when an item has been In progress (ISO), for its tally marks; null for none */
+		inProgressSince?: (item: WorkItem) => string | null;
 	}
 
 	let {
@@ -62,8 +65,22 @@
 		dnd,
 		oncreate,
 		projects = [],
-		defaultProjectId = ''
+		defaultProjectId = '',
+		inProgressSince = () => null
 	}: Props = $props();
+
+	// The tally counts weeks: a clock that moves on every few minutes is plenty
+	let now = $state(new Date());
+	$effect(() => {
+		const t = setInterval(() => (now = new Date()), 10 * 60_000);
+		return () => clearInterval(t);
+	});
+	/** "In progress for 3 weeks" for the tooltip and screen readers, or '' */
+	function inProgressText(item: WorkItem): string {
+		const since = inProgressSince(item);
+		const w = since ? weeksSince(since, now) : 0;
+		return w > 0 ? `In progress for ${w} week${w === 1 ? '' : 's'}` : '';
+	}
 
 	const board = getBoard();
 	const cells = $derived(groupByCell(placed, x, y));
@@ -154,9 +171,10 @@
 {#snippet noteBody(item: WorkItem)}
 	{@const status = statusOf(item)}
 	{@const people = assignees(item)}
+	{@const since = inProgressSince(item)}
 	<span class="title">{item.title}</span>
 	<span class="foot">
-		<span class="ref">{shortRef(item)}</span>
+		{#if since}<Tally {since} {now} />{/if}
 		<span class="status" class:none={!status}>
 			<span class="dot" style:background={status?.color ?? 'transparent'} aria-hidden="true"></span>
 			<span class="status-label">{status?.label ?? 'No status'}</span>
@@ -245,8 +263,12 @@
 						data-item={p.item.id}
 						tabindex={isActive(p.item) ? 0 : -1}
 						title="{p.item.title}
-{x.title}: {x.text(p.item)} · {y.title}: {y.text(p.item)} · {status?.label ?? 'no status'}"
-						aria-label="{p.item.title}. {y.title}: {y.text(p.item)}. {x.title}: {x.text(p.item)}. Status: {status?.label ?? 'none'}. Epic: {epicTitle(p.item)}."
+{shortRef(p.item)} · {x.title}: {x.text(p.item)} · {y.title}: {y.text(p.item)} · {status?.label ?? 'no status'}{inProgressText(p.item)
+							? ` · ${inProgressText(p.item)}`
+							: ''}"
+						aria-label="{p.item.title}. {y.title}: {y.text(p.item)}. {x.title}: {x.text(p.item)}. Status: {status?.label ?? 'none'}{inProgressText(p.item)
+							? `, ${inProgressText(p.item).toLowerCase()}`
+							: ''}. Epic: {epicTitle(p.item)}."
 						aria-pressed={selectedId === p.item.id}
 						onpointerdown={(e) => dnd?.down(e, p.item.id, 'canvas')}
 						onclick={() => onNoteClick(p.item)}
@@ -557,10 +579,6 @@
 		min-width: 0;
 		font-size: 12px;
 		color: var(--text-muted);
-	}
-	.ref {
-		flex: none;
-		font-variant-numeric: tabular-nums;
 	}
 	.status {
 		display: inline-flex;

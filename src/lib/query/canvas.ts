@@ -159,3 +159,22 @@ export function completedAgo(item: WorkItem, now: Date = new Date()): string {
 	const n = Math.round((day(now) - day(new Date(closedAt(item)))) / 86_400_000);
 	return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 }
+
+// ---- In progress tally ---------------------------------------------------------------------------
+
+/** Whole weeks between `since` and now (0 for under a week, or an unreadable date). */
+export function weeksSince(since: string, now: Date = new Date()): number {
+	const ms = now.getTime() - Date.parse(since);
+	return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / (7 * 86_400_000)) : 0;
+}
+
+/** Tally marks for a number of weeks: groups of up to five (five = four struck through), at most `max` marks. */
+export function tallyGroups(weeks: number, max = 15): { groups: number[]; more: boolean } {
+	const shown = Math.max(0, Math.min(weeks, max));
+	const groups: number[] = [];
+	for (let left = shown; left > 0; left -= 5) groups.push(Math.min(5, left));
+	return { groups, more: weeks > max };
+}
+
+/** How red the n-th week's mark is, 0–1: the first is nearly neutral, from week 10 on fully red. */
+export const tallyHeat = (week: number) => Math.min(1, Math.max(0, week - 1) / 9);

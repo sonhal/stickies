@@ -372,6 +372,18 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   statuses), in the **To do** category: it stays an open issue, so it is always loaded however long it is parked
   (closed ones only go back `CLOSED_DAYS_MAX` days). Until the status exists the box says so. Leave
   `parkedStatus` out of the config for no box.
+- **How long it's been In progress.** A note whose status is in GitLab's *In progress* category carries
+  tally marks: one per whole week, the fifth struck through the other four, at most three groups (then a
+  `+`). Each mark is redder than the one before, fully red from week ten, so work that has sat for a while
+  stands out across the room. Moving between statuses in that category (In progress → In review, Blocked)
+  keeps the clock running; leaving it (To do, Done) restarts it. Other notes have no marks, and a note under
+  a week has none yet. GitLab keeps no "since" date on the status, so the board reads it from the item's
+  activity (the system note GitLab adds on each status change, e.g. "set status to **In progress**"), only
+  for In progress notes, through `/api/items/progress`, cached per item and status
+  ([`progress.ts`](src/lib/server/gitlab/progress.ts)). It matches the status *name* after the word
+  "status", not one exact sentence; if an item's activity has no such entry (e.g. it went In progress
+  before your GitLab had statuses), it shows no marks. The issue id moved off the note to make room: it is
+  in the note's tooltip and the side panel.
 - **Completed.** Under Parked, a **Completed** box lists the issues completed in the last `completedDays`
   (default 7) days, newest first, with when ("today", "yesterday", "3 days ago"): a quick reference at standup.
   It uses the page's own filter and scope (the same epic, type and team rules) with only the status rules

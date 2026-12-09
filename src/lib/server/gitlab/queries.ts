@@ -395,6 +395,40 @@ query BoardComments($id: WorkItemID!, $first: Int!) {
   }
 }`;
 
+/** How many activity entries (newest) the status history reads per item. */
+export const STATUS_HISTORY_MAX = 100;
+
+/**
+ * One item's activity (system notes), to find when it entered an In progress status. GitLab adds a
+ * system note on each status change ("set status to **In progress**"); see src/lib/server/gitlab/progress.ts.
+ * The newest entries: `last`, so a long-lived issue's latest change is always in range.
+ * VERIFY(phase0): WorkItemWidgetNotes.discussions(last:, filter: ONLY_ACTIVITY) and the note wording on 18.x.
+ */
+export const STATUS_HISTORY_QUERY = /* GraphQL */ `
+query BoardStatusHistory($id: WorkItemID!, $last: Int!) {
+  workItem(id: $id) {
+    id
+    widgets {
+      type
+      ... on WorkItemWidgetNotes {
+        discussions(last: $last, filter: ONLY_ACTIVITY) {
+          nodes {
+            id
+            notes {
+              nodes {
+                id
+                body
+                createdAt
+                system
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
 // ---- Mutations (the write allowlist) ---------------------------------------------------------
 
 /**
