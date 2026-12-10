@@ -101,7 +101,7 @@
 		{#if isEpic}
 			<a href="/epics">Epics</a>
 		{:else if project}
-			<a href="/team/{project.fullPath}">{project.name}</a>
+			<a href="/project/{project.fullPath}">{project.name}</a>
 		{/if}
 		<span aria-hidden="true">›</span>
 		<span class="ref">{i.ref.replace(/^.*\//, '')}</span>

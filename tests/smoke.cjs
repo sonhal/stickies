@@ -604,6 +604,15 @@ step('epics: list with progress and an epic page with its issues', async (p) => 
 	await p.waitForSelector('.list .row');
 });
 
+step('projects: the sidebar links /project/<path>, which opens the project issues view', async (p) => {
+	await open(p, '/');
+	const link = p.locator('nav[aria-label="Board navigation"] h2:text-is("Projects") + ul a', { hasText: 'Web' });
+	await link.click();
+	await p.waitForURL('**/project/acme/platform/web');
+	await open(p, '/v/project-boards');
+	await p.locator('h1', { hasText: 'Project boards' }).first().waitFor();
+});
+
 step('command palette jumps to a view', async (p) => {
 	await p.keyboard.press('Escape');
 	await p.keyboard.press('Control+k');

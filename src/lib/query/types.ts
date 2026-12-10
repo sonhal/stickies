@@ -123,7 +123,7 @@ export interface MatrixConfig {
 }
 
 export interface ViewScope {
-	/** Project full paths (Team = project) */
+	/** Project full paths */
 	projects?: string[];
 	/** Epic (work item) global ids */
 	epics?: string[];

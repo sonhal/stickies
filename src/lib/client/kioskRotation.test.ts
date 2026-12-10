@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RETURN_AFTER_MS, rotationTarget, type RotationState } from './kioskRotation';
 
-const pages = ['/p/standup', '/v/team'];
+const pages = ['/p/standup', '/v/project'];
 const at = (over: Partial<RotationState>): RotationState => ({
 	path: '/p/standup',
 	pages,
@@ -15,9 +15,9 @@ const at = (over: Partial<RotationState>): RotationState => ({
 
 describe('kiosk rotation', () => {
 	it('moves to the next page once the screen has been idle for a rotation period', () => {
-		expect(rotationTarget(at({}))).toBe('/v/team');
-		expect(rotationTarget(at({ path: '/v/team' }))).toBe('/p/standup');
-		expect(rotationTarget(at({ path: '/' }))).toBe('/v/team'); // "/" is the first page
+		expect(rotationTarget(at({}))).toBe('/v/project');
+		expect(rotationTarget(at({ path: '/v/project' }))).toBe('/p/standup');
+		expect(rotationTarget(at({ path: '/' }))).toBe('/v/project'); // "/" is the first page
 	});
 
 	it('waits while someone is using the screen', () => {

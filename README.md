@@ -107,7 +107,7 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
     delete only touches a note the server just read from that item's comments.
   - The **kiosk** never shows internal notes (a wall screen is for the room), and shows comments read-only
     unless `KIOSK_EDIT` is on; then it can comment like a signed-in user, as `GITLAB_TOKEN`'s user.
-- **Teams = projects, epics with progress:** the sidebar lists projects with open work and open epics;
+- **Projects and epics with progress:** the sidebar lists projects with open work and open epics;
   `/epics` lists epics with progress from GitLab's rolled-up counts, with search, filters (status, assignee,
   label), sortable columns and grouping (status, assignee, parent epic), kept in the URL; `/epics/<id>` shows an epic's issues
   through any view.
@@ -172,7 +172,7 @@ effort, weight and status), to see how views and matrices look with real volume.
 | Variable | Default | |
 |---|---|---|
 | `GITLAB_URL` | `https://gitlab.com` | Your GitLab (gitlab.com or self-managed). Must be https except on localhost. |
-| `GITLAB_GROUP` | (required) | Group full path (`acme/platform`) or numeric id; an id is resolved to its path once via the REST API. Team = project inside this group. |
+| `GITLAB_GROUP` | (required) | Group full path (`acme/platform`) or numeric id; an id is resolved to its path once via the REST API. The sidebar lists the projects inside this group. |
 | `GITLAB_OAUTH_CLIENT_ID` / `_SECRET` | | The GitLab application for user sign-in (scope **`api`**, see below). |
 | `SESSION_SECRET` | (required) | 32+ characters. Encrypts the session cookie. Changing it signs everyone out. |
 | `SESSION_MAX_AGE_DAYS` | **`1`** | How long a sign-in lasts. Short because every session holds an `api` token. |
@@ -254,7 +254,7 @@ is passed on too: copy it from the board's address bar).
 - Its sidebar lists what `KIOSK_VIEWS` lists (default `priority-effort`): config view ids and prioritization tool
   ids, in that order. The first one is the kiosk's home page; it can switch between them from the sidebar
   and rotate through them (`KIOSK_ROTATE_SECONDS`). Links to other config views and tools, and pages built
-  on them (an epic page lists its issues through `team`), still open. No personal views, nothing in storage.
+  on them (an epic page lists its issues through `project`), still open. No personal views, nothing in storage.
 - Rotation pauses while someone uses the screen: it moves on only after `KIOSK_ROTATE_SECONDS` with no
   input, and never while an edit is saving, a dialog is open or someone is typing. A kiosk left on a page
   outside the rotation (an epic, an issue) goes back to the first page after 5 minutes without input.
@@ -362,7 +362,7 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   outside the plane cancels. A note that moved pulses once so everyone sees where it went.
 - **`Alt+↑/↓`** moves the selected note one priority up or down, **`Alt+←/→`** to less or more effort.
 - **Double-click empty space** in a cell for a blank note: type a title, `Enter` creates the issue in GitLab
-  with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several teams, a picker on the
+  with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several projects, a picker on the
   note chooses the project (it remembers the last one).
 - **Parked.** Issues with the tool's `parkedStatus` (default `Parked`, matched by name) leave the matrix and
   are listed in a **Parked** box under the epic legend: a small card each (title, priority, effort), scrolling
@@ -387,7 +387,7 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   in the note's tooltip and the side panel.
 - **Completed.** Under Parked, a **Completed** box lists the issues completed in the last `completedDays`
   (default 7) days, newest first, with when ("today", "yesterday", "3 days ago"): a quick reference at standup.
-  It uses the page's own filter and scope (the same epic, type and team rules) with only the status rules
+  It uses the page's own filter and scope (the same epic, type and project rules) with only the status rules
   left out, since the board itself hides done issues. Only *Done*-category statuses count; *Won't do* is not
   listed. Drop a note on the box to complete it (status becomes the first *Done* status, which closes the
   issue in GitLab); drag a card back onto a cell to reopen it (status back to the first *To do* status, with

@@ -104,8 +104,8 @@ export const defaultViews: ViewDefinition[] = defineViews([
 		display: { ...listDisplay, completed: 'none' }
 	},
 	{
-		id: 'team-boards',
-		name: 'Team boards',
+		id: 'project-boards',
+		name: 'Project boards',
 		layout: 'board',
 		filter: and(notEpics),
 		groupBy: STATUS,
@@ -124,9 +124,9 @@ export const defaultViews: ViewDefinition[] = defineViews([
 		display: { ...listDisplay, completed: 'none' }
 	},
 	{
-		// Used by team (project) pages unless ?view= picks another one. Not tied to a team itself.
-		id: 'team',
-		name: 'Team issues',
+		// Used by project pages unless ?view= picks another one. Not tied to a project itself.
+		id: 'project',
+		name: 'Project issues',
 		layout: 'list',
 		filter: and(notEpics),
 		groupBy: STATUS,

@@ -6,7 +6,7 @@
  * A *tool instance* (src/lib/prioritization.config.ts) is one configured use of a type, e.g.
  * "Priority × effort" = value vs effort with value from Priority and effort from Effort.
  *
- * Instances share the views' building blocks (filters, team/epic scope, field references) but are
+ * Instances share the views' building blocks (filters, project/epic scope, field references) but are
  * not views: they have their own sidebar section and URL (/p/<id>), and are defined in config only.
  */
 import type { AxisConfig, FilterGroup, QuadrantKey, RankDirection, ViewScope } from '$lib/query/types';

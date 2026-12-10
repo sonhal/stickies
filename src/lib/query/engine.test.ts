@@ -97,7 +97,7 @@ describe('completed window and scope', () => {
 		expect([done10].filter((i) => inCompletedWindow(i, 'all', { ...cx, closedDaysMax: 5 }))).toHaveLength(0);
 	});
 
-	it('scopes to a team (project) and to an epic subtree', () => {
+	it('scopes to a project and to an epic subtree', () => {
 		const epic = item({}, { type: 'Epic', projectId: null });
 		const child = item({}, { parentId: epic.id, projectId: 'g/web' });
 		const grandchild = item({}, { parentId: child.id });
