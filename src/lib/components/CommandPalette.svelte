@@ -54,7 +54,7 @@
 		bind:value={q}
 		class="q"
 		type="text"
-		placeholder="Type a command, or search views, teams, epics and issues…"
+		placeholder="Type a command, or search views, projects, epics and issues…"
 		role="combobox"
 		aria-expanded="true"
 		aria-controls="palette-list"

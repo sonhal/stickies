@@ -29,7 +29,7 @@
 	// The kiosk knows every config view (for links and epic pages) but lists only KIOSK_VIEWS.
 	const shownViews = $derived(kioskViews ? views.config.filter((v) => kioskViews.includes(v.id)) : views.all);
 
-	const teams = $derived(
+	const projects = $derived(
 		board.reg.projects
 			.map((p) => ({ p, open: board.items.filter((i) => i.projectId === p.id && !closedKind(board.reg, i)).length }))
 			.filter((t) => t.open > 0)
@@ -121,13 +121,13 @@
 		</div>
 	{/if}
 
-	{#if teams.length}
+	{#if projects.length}
 		<div class="section">
-			<h2>Teams</h2>
+			<h2>Projects</h2>
 			<ul>
-				{#each teams as t (t.p.id)}
+				{#each projects as t (t.p.id)}
 					<li>
-						<a href="/team/{t.p.fullPath}" class:active={active(`/team/${t.p.fullPath}`)} onclick={onnavigate}>
+						<a href="/project/{t.p.fullPath}" class:active={active(`/project/${t.p.fullPath}`)} onclick={onnavigate}>
 							<span class="ic" aria-hidden="true">#</span>
 							<span class="lbl">{t.p.name}</span>
 							<span class="n">{t.open}</span>

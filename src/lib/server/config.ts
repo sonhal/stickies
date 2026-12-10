@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/private';
+import { movedViewIds } from '$lib/views.config';
 import { deriveKey } from './session';
 
 export class ConfigError extends Error {}
@@ -97,6 +98,8 @@ export function serverConfig(): ServerConfig {
 		.map((v) => v.trim())
 		// "standup" was the Eisenhower tool, now removed: a kiosk still configured for it gets its successor
 		.map((v) => (v === 'standup' ? 'priority-effort' : v))
+		// Renamed config views ("team" → "project"): a kiosk still configured with an old id gets the new one
+		.map((v) => (Object.hasOwn(movedViewIds, v) ? movedViewIds[v] : v))
 		.filter(Boolean);
 
 	cached = {

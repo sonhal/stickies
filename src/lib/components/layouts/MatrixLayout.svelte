@@ -164,7 +164,7 @@
 	const canCreate = $derived(
 		canMove && board.reg.projects.length > 0 && appliesTo(x.field!, ISSUE_TYPE) && appliesTo(y.field!, ISSUE_TYPE)
 	);
-	/** The team the last note was created in: the next one starts there too */
+	/** The project the last note was created in: the next one starts there too */
 	let lastProjectId = $state('');
 	const defaultProjectId = $derived(ui.createDefaults.projectId ?? (lastProjectId || board.reg.projects[0]?.id || ''));
 	let landedId = $state<string | null>(null);

@@ -264,7 +264,7 @@ export function inCompletedWindow(item: WorkItem, w: CompletedWindow, ctx: Engin
 	return Date.parse(closedAt(item)) >= ctx.now.getTime() - days * DAY_MS;
 }
 
-/** Team (project) and epic scope. An epic scope includes the epic's whole subtree. */
+/** Project and epic scope. An epic scope includes the epic's whole subtree. */
 export function inScope(item: WorkItem, scope: ViewScope | undefined, byId: Map<string, WorkItem>): boolean {
 	if (!scope) return true;
 	if (scope.projects?.length && !(item.projectId && scope.projects.includes(item.projectId))) return false;

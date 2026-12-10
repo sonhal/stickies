@@ -19,7 +19,7 @@
 	interface Props {
 		/** The view as shown (base view, or the unsaved draft from ?v=) */
 		view: ViewDefinition;
-		/** Extra scope from the route (team page, epic page) */
+		/** Extra scope from the route (project page, epic page) */
 		scope?: ViewScope;
 		heading: string;
 		subheading?: string;

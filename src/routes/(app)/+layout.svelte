@@ -50,7 +50,7 @@
 	/** Views the kiosk lists in its sidebar, palette and G 1–9 (KIOSK_VIEWS) */
 	const kioskViews = kioskIds ? defaultViews.filter((v) => kioskIds.includes(v.id)) : null;
 	// The kiosk uses config views only: no personal views, nothing in storage. It still knows every
-	// config view, so links and pages built on one (an epic page lists its issues through "team") work.
+	// config view, so links and pages built on one (an epic page lists its issues through "project") work.
 	// svelte-ignore state_referenced_locally
 	const views = new ViewStore(defaultViews, data.viewer?.kind === 'user' ? data.viewer.id : null);
 	setViews(views);
@@ -505,7 +505,7 @@
 		for (const t of tools)
 			out.push({ id: `tool:${t.id}`, group: 'Prioritization', label: t.name, hint: toolType(t).name, keywords: t.description, run: () => goto(`/p/${t.id}`) });
 		for (const p of board.reg.projects)
-			out.push({ id: `team:${p.id}`, group: 'Teams', label: p.name, hint: p.fullPath, run: () => goto(`/team/${p.fullPath}`) });
+			out.push({ id: `project:${p.id}`, group: 'Projects', label: p.name, hint: p.fullPath, run: () => goto(`/project/${p.fullPath}`) });
 		for (const e of board.items.filter((i) => i.type.toLowerCase() === 'epic'))
 			out.push({ id: `epic:${e.id}`, group: 'Epics', label: e.title, hint: e.ref, run: () => goto(epicPath(e.id)) });
 		for (const i of board.items) {

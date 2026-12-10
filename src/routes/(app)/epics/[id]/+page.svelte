@@ -12,7 +12,7 @@
 	import { keepShellParams } from '$lib/client/urlState';
 
 	// /epics/<numeric id>: the epic's description, progress, and its children through any view
-	// (default: the "team" list; ?view=<id> picks another, e.g. ?view=active for a board).
+	// (default: the "project" list; ?view=<id> picks another, e.g. ?view=active for a board).
 	const board = getBoard();
 	const ui = getUi();
 	const id = $derived(`gid://gitlab/WorkItem/${page.params.id}`);
@@ -58,7 +58,7 @@
 		{/if}
 	</section>
 	{#key id}
-		<ViewPage viewId={page.url.searchParams.get('view') ?? 'team'} scope={{ epics: [id] }} heading="Issues" />
+		<ViewPage viewId={page.url.searchParams.get('view') ?? 'project'} scope={{ epics: [id] }} heading="Issues" />
 	{/key}
 {:else}
 	<div class="epic">

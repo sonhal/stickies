@@ -18,7 +18,7 @@ cycles, webhooks, Redis) is not done. §10 records the answers to the open quest
 | D6 | **Scale: about 100–200 open items.** The board fetches everything and filters in the browser. No server-side filtering is needed. |
 | D7 | Completed and canceled items are handled **like Linear**: a per-view display option chooses how many recently completed items to show (§3.1). |
 | D8 | **Epics have no child epics**, so the hierarchy is epic → issue (→ task, if tasks exist). |
-| D9 | **Team = project.** |
+| D9 | **Linear's "team" is a GitLab project, and the app calls it a project.** |
 | D10 | The kiosk can show **any config view**, not just the matrix, e.g. "Open issues by epic". |
 | D11 | **All common fields are editable** in the first version: status, custom fields, assignees, parent epic, title, weight, start/due date, labels, milestone, iteration, plus create. |
 
@@ -187,7 +187,7 @@ y: { field: { name: 'Priority' }, split: { atOption: 'High' } }       // optiona
 interface ViewDefinition {
   version: 1;
   id: string; name: string; icon?: string;
-  scope?: { projects?: FieldRef[]; epics?: string[] };   // team pages / epic pages
+  scope?: { projects?: FieldRef[]; epics?: string[] };   // project pages / epic pages
   filter: FilterGroup;
   layout: 'list' | 'board' | 'matrix';
   groupBy?: FieldRef; subGroupBy?: FieldRef;
@@ -218,7 +218,7 @@ export const defaultViews = defineViews([
   { id: 'board',     name: 'Active board', layout: 'board', groupBy: { field: 'native:status' }, … },
   { id: 'by-prio',   name: 'By priority',  layout: 'list',  groupBy: { name: 'Priority' }, … },
   { id: 'epics',     name: 'Open issues by epic', layout: 'list', groupBy: { field: 'native:parent' }, subGroupBy: { field: 'native:status' }, … },
-  { id: 'team-board', name: 'Team boards', layout: 'board', groupBy: { field: 'native:status' }, subGroupBy: { field: 'native:project' }, … },
+  { id: 'project-boards', name: 'Project boards', layout: 'board', groupBy: { field: 'native:status' }, subGroupBy: { field: 'native:project' }, … },
 ]);
 ```
 
@@ -286,7 +286,7 @@ the API. The risks and what the board does about them:
 ```
 /                      → first view (config order, then user views)
 /v/:viewId             config or local view (resolved in the browser for local ids)
-/team/:projectPath     project-scoped version of the current view
+/project/:projectPath  project-scoped version of the current view (/team/... redirects here)
 /epics                 epic list: progress bar, child counts, dates
 /epics/:id             epic page: description, progress, children (list/board)
 /kiosk/[key]           unchanged sign-in. The screen shows config views only (D10):
@@ -296,10 +296,10 @@ the API. The risks and what the board does about them:
                        personal views.
 ```
 
-- **Sidebar:** views (config, then personal), teams (projects), epics.
+- **Sidebar:** views (config, then personal), projects, epics.
 - **Top bar:** filter chips with an "add filter" menu built from the FieldRegistry, plus a Display popover.
 - **Detail panel:** extends `IssueDetails`. Every field is editable inline, with parent breadcrumbs and child items.
-- **Command palette** (`⌘/Ctrl K`): jump to a view, team, epic or issue, and run actions (set status, set field, assign, create).
+- **Command palette** (`⌘/Ctrl K`): jump to a view, project, epic or issue, and run actions (set status, set field, assign, create).
 - **Keyboard:** `j/k` move, `Enter` open, `Esc` close, `c` create, `s` status, `a` assign, `x` select,
   bulk edits on the selection, `g` + key to go to a view.
 
@@ -398,6 +398,6 @@ automatically where possible. The `status` block is removed (built-in status is 
   `src/lib/server/gitlab/mutations.ts` (a third adapter file next to `queries.ts` and `normalize.ts`).
 - **Bulk edit and `x` selection** (Phase 7) are not implemented.
 - **Kiosk sidebar** lists the `KIOSK_VIEWS` views only, not every config view.
-- **Epic URLs** are `/epics/<numeric work item id>`; team pages use `?view=<id>` to pick the view (default: "Team issues").
+- **Epic URLs** are `/epics/<numeric work item id>`; project pages use `?view=<id>` to pick the view (default: "Project issues").
 - **Dependencies:** `valibot`, `lz-string`, and `@types/node` (dev; `npm run check` failed without it). Drag and drop
   uses native HTML5 DnD with an `Alt`+arrow keyboard alternative, so no drag library.

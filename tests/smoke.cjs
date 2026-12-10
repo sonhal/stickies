@@ -604,6 +604,18 @@ step('epics: list with progress and an epic page with its issues', async (p) => 
 	await p.waitForSelector('.list .row');
 });
 
+step('projects: the sidebar links /project/<path>; old /team and team view links still open', async (p) => {
+	await open(p, '/');
+	const link = p.locator('nav[aria-label="Board navigation"] h2:text-is("Projects") + ul a', { hasText: 'Web' });
+	await link.click();
+	await p.waitForURL('**/project/acme/platform/web');
+	await open(p, '/team/acme/platform/web?view=triage');
+	if (!p.url().endsWith('/project/acme/platform/web?view=triage')) throw new Error(`/team went to ${p.url()}`);
+	await open(p, '/v/team-boards');
+	if (!p.url().endsWith('/v/project-boards')) throw new Error(`/v/team-boards went to ${p.url()}`);
+	await p.locator('h1', { hasText: 'Project boards' }).first().waitFor();
+});
+
 step('command palette jumps to a view', async (p) => {
 	await p.keyboard.press('Escape');
 	await p.keyboard.press('Control+k');

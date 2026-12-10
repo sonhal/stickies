@@ -300,7 +300,7 @@
 						></textarea>
 						<span class="draft-foot">
 							{#if projects.length > 1}
-								<select class="project" aria-label="Team" bind:value={draft.projectId} disabled={draft.busy} onkeydown={draftKey}>
+								<select class="project" aria-label="Project" bind:value={draft.projectId} disabled={draft.busy} onkeydown={draftKey}>
 									{#each projects as pr (pr.id)}<option value={pr.id}>{pr.name}</option>{/each}
 								</select>
 							{/if}

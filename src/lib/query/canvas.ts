@@ -132,7 +132,7 @@ export function doneStatus(statusField: FieldDef | null): OptionDef | null {
 /**
  * The filter without its status rules, for the Completed box: the board's own filter normally hides
  * done issues ("Status is none of done, canceled"), but the box should show what the board would show
- * otherwise (same team, epic, type and other rules). Groups left empty are dropped.
+ * otherwise (same project, epic, type and other rules). Groups left empty are dropped.
  */
 export function withoutStatusRules(filter: FilterGroup, isStatus: (ref: FieldRef) => boolean): FilterGroup {
 	const rules = filter.rules.flatMap((r): (FilterRule | FilterGroup)[] => {

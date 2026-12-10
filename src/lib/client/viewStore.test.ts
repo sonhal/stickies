@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadStored, saveStored, storageKey, type KV } from './viewStore.svelte';
+import { loadStored, saveStored, storageKey, ViewStore, type KV } from './viewStore.svelte';
 import { defaultViews } from '$lib/views.config';
 
 class MemKV implements KV {
@@ -45,5 +45,15 @@ describe('localStorage views', () => {
 		expect(loadStored(blocked, 'k').ok).toBe(false);
 		expect(saveStored(blocked, 'k', { views: [], order: [] })).toBe(false);
 		expect(loadStored(null, 'k').ok).toBe(false);
+	});
+});
+
+describe('renamed config views', () => {
+	it('finds a config view by its old id', () => {
+		const views = new ViewStore(defaultViews, null);
+		expect(views.find('team')?.id).toBe('project');
+		expect(views.find('team-boards')?.id).toBe('project-boards');
+		expect(views.find('project')?.id).toBe('project');
+		expect(views.find('constructor')).toBeNull();
 	});
 });
