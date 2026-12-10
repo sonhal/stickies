@@ -286,7 +286,7 @@ the API. The risks and what the board does about them:
 ```
 /                      → first view (config order, then user views)
 /v/:viewId             config or local view (resolved in the browser for local ids)
-/project/:projectPath  project-scoped version of the current view (/team/... redirects here)
+/project/:projectPath  project-scoped version of the current view
 /epics                 epic list: progress bar, child counts, dates
 /epics/:id             epic page: description, progress, children (list/board)
 /kiosk/[key]           unchanged sign-in. The screen shows config views only (D10):

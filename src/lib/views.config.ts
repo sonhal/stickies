@@ -62,12 +62,6 @@ const listDisplay = {
 };
 const byPriority = [{ field: PRIORITY, dir: 'desc' as const }];
 
-/**
- * Old config view ids → their current id. Bookmarks (/v/<id>, ?view=<id>) and KIOSK_VIEWS that still
- * use an old id keep working. "team" and "team-boards" became "project" and "project-boards".
- */
-export const movedViewIds: Readonly<Record<string, string>> = { team: 'project', 'team-boards': 'project-boards' };
-
 export const defaultViews: ViewDefinition[] = defineViews([
 	{
 		id: 'my-issues',

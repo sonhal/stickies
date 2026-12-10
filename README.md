@@ -178,7 +178,7 @@ effort, weight and status), to see how views and matrices look with real volume.
 | `SESSION_MAX_AGE_DAYS` | **`1`** | How long a sign-in lasts. Short because every session holds an `api` token. |
 | `GITLAB_TOKEN`, `KIOSK_KEY` | | Kiosk screen: a service token (**`read_api` only**, or `api` with `KIOSK_EDIT`), and the 24+ character link key. |
 | `KIOSK_EDIT` | `false` | `true`: the kiosk can edit issues, using `GITLAB_TOKEN`, which must then have the `api` scope. |
-| `KIOSK_VIEWS` | `priority-effort` | Comma-separated config view ids and prioritization tool ids the kiosk shows, first one first (e.g. `priority-effort,epics`). The old `standup` id still works and opens `priority-effort`, and the old view ids `team` and `team-boards` open `project` and `project-boards`. |
+| `KIOSK_VIEWS` | `priority-effort` | Comma-separated config view ids and prioritization tool ids the kiosk shows, first one first (e.g. `priority-effort,epics`). The old `standup` id still works and opens `priority-effort`. |
 | `KIOSK_ROTATE_SECONDS` | `0` | Kiosk: switch to the next of `KIOSK_VIEWS` after N seconds without input (pauses while someone uses the screen). 0 = stay. |
 | `CLOSED_DAYS_MAX` | `30` | Closed items older than this aren't fetched. Caps the "Completed issues" option. |
 | `ITEMS_MAX` | `5000` | Most open items fetched (and, separately, most recently closed ones), newest-updated first. Past it the board shows a warning. Loading takes about 3 s per 100 items on first load. |

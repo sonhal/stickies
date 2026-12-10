@@ -9,7 +9,6 @@
  */
 import { parseViewList } from '$lib/query/schema';
 import type { ViewDefinition } from '$lib/query/types';
-import { movedViewIds } from '$lib/views.config';
 
 export interface StoredState {
 	views: ViewDefinition[];
@@ -118,8 +117,7 @@ export class ViewStore {
 	}
 
 	find(id: string): ViewDefinition | null {
-		const configId = Object.hasOwn(movedViewIds, id) ? movedViewIds[id] : id;
-		return this.config.find((v) => v.id === configId) ?? this.personal.find((v) => v.id === id) ?? null;
+		return this.config.find((v) => v.id === id) ?? this.personal.find((v) => v.id === id) ?? null;
 	}
 
 	isPersonal(id: string): boolean {
