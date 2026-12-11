@@ -11,11 +11,7 @@
 	import { toolType } from '$lib/prioritization/tools';
 	import { defaultViews, settings } from '$lib/views.config';
 	import Sidebar from '$lib/components/Sidebar.svelte';
-	import ItemPanel from '$lib/components/ItemPanel.svelte';
-	import CreateDialog from '$lib/components/CreateDialog.svelte';
-	import CommandPalette from '$lib/components/CommandPalette.svelte';
-	import ShortcutSheet from '$lib/components/ShortcutSheet.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import { lazy, whenIdle } from '$lib/client/lazy.svelte';
 	import { deleteText } from '$lib/client/deleteText';
 	import { readSidebarParam, withSidebarParam } from '$lib/client/urlState';
 	import { cycleAfterNavigate, cycleParamValue, withCycleParam } from '$lib/client/autoCycle';
@@ -111,6 +107,23 @@
 			/* storage blocked: the choice just isn't remembered */
 		}
 	}
+
+	// ---- Panels and dialogs, loaded on first use -------------------------------------------------
+	// None of them is shown in the server render (nothing is selected or open then), so they stay out
+	// of the script the first paint waits for. They're fetched once the browser is idle, so a first
+	// open is still instant; opening one before that loads it right away.
+	const itemPanel = lazy(() => import('$lib/components/ItemPanel.svelte'));
+	const createDialog = lazy(() => import('$lib/components/CreateDialog.svelte'));
+	const commandPalette = lazy(() => import('$lib/components/CommandPalette.svelte'));
+	const shortcutSheet = lazy(() => import('$lib/components/ShortcutSheet.svelte'));
+	const confirmDialog = lazy(() => import('$lib/components/ConfirmDialog.svelte'));
+	$effect(() =>
+		whenIdle(() => {
+			itemPanel.load();
+			commandPalette.load();
+			if (!ui.readOnly) createDialog.load();
+		})
+	);
 
 	// ---- Refresh -------------------------------------------------------------------------------
 	let refreshing = $state(false);
@@ -440,6 +453,14 @@
 
 	// Not for the item whose full page is showing: the page already is its panel.
 	const showPanel = $derived(!!selected && ui.panelOpen && selected.id !== ui.pageItemId);
+	// Opened before the idle prefetch got to it: load now (each load() runs its import only once)
+	$effect(() => {
+		if (showPanel) itemPanel.load();
+		if (ui.createOpen) createDialog.load();
+		if (ui.paletteOpen) commandPalette.load();
+		if (ui.shortcutsOpen) shortcutSheet.load();
+		if (ui.deleteRequest) confirmDialog.load();
+	});
 
 	// ---- ?sidebar=hidden --------------------------------------------------------------------------
 	// Only read (see navHiddenByUrl). The side panel isn't in the URL: links go to /issue/<id>.
@@ -612,23 +633,30 @@
 
 	{#if showPanel && selected}
 		<aside class="detail" class:overlay={ui.layout === 'matrix'} aria-label="Issue details">
-			<ItemPanel item={selected} onclose={() => ui.close()} />
+			{#if itemPanel.current}
+				{@const ItemPanel = itemPanel.current}
+				<ItemPanel item={selected} onclose={() => ui.close()} />
+			{/if}
 		</aside>
 	{/if}
 
-	{#if ui.createOpen}
+	{#if ui.createOpen && createDialog.current}
+		{@const CreateDialog = createDialog.current}
 		<CreateDialog prefill={ui.createOpen} onclose={() => (ui.createOpen = null)} />
 	{/if}
 
-	{#if ui.paletteOpen}
+	{#if ui.paletteOpen && commandPalette.current}
+		{@const CommandPalette = commandPalette.current}
 		<CommandPalette {commands} onclose={() => (ui.paletteOpen = false)} />
 	{/if}
 
-	{#if ui.shortcutsOpen}
+	{#if ui.shortcutsOpen && shortcutSheet.current}
+		{@const ShortcutSheet = shortcutSheet.current}
 		<ShortcutSheet readOnly={ui.readOnly} onclose={() => (ui.shortcutsOpen = false)} />
 	{/if}
 
-	{#if deleteItem && deleteWords && !ui.readOnly}
+	{#if deleteItem && deleteWords && !ui.readOnly && confirmDialog.current}
+		{@const ConfirmDialog = confirmDialog.current}
 		<ConfirmDialog
 			heading={deleteWords.heading}
 			message={deleteWords.message}

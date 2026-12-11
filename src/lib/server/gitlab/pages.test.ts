@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collectPages, fetchConnection } from './load';
+import { collectPages, fetchConnection, inParallel } from './load';
 import type { ServerConfig } from '../config';
 import { ALL_CAPABILITIES, SCHEMA_LISTS, schemaPageQuery, schemaQuery } from './queries';
 
@@ -101,5 +101,26 @@ describe('work items are loaded up to ITEMS_MAX, and a cut list is reported', ()
 		const r = await fetchConnection(cfg(5000), cred, 'q', 'group', 'acme', 'closed', Date.UTC(2026, 10, 1) - 150 * 86_400_000);
 		expect(asked).toHaveLength(2);
 		expect(r.capped).toBe(false);
+	});
+});
+
+describe('independent GitLab lists are fetched at the same time', () => {
+	it('runs at most `limit` tasks at once and keeps the results in task order', async () => {
+		let running = 0;
+		let most = 0;
+		const task = (v: number, ms: number) => async () => {
+			most = Math.max(most, ++running);
+			await new Promise((r) => setTimeout(r, ms));
+			running--;
+			return v;
+		};
+		const out = await inParallel([task(1, 30), task(2, 5), task(3, 10), task(4, 1), task(5, 5)], 3);
+		expect(out).toEqual([1, 2, 3, 4, 5]);
+		expect(most).toBe(3);
+	});
+
+	it('copes with no tasks, and fails when one fails', async () => {
+		expect(await inParallel([], 3)).toEqual([]);
+		await expect(inParallel([async () => 1, async () => Promise.reject(new Error('boom'))], 2)).rejects.toThrow('boom');
 	});
 });
