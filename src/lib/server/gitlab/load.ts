@@ -191,33 +191,69 @@ export async function fetchConnection(
 	return { nodes: out, capped: false };
 }
 
-async function fetchItems(
+/**
+ * Most GitLab item lists fetched at the same time in project mode. Each list is still read page by
+ * page (a page needs the previous page's cursor); this only overlaps different lists, and stays low
+ * so a group with many projects doesn't run into GitLab's rate limit.
+ */
+const LIST_CONCURRENCY = 3;
+
+/** Run `tasks` with at most `limit` running at once; results keep the tasks' order. */
+export async function inParallel<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
+	const out = new Array<T>(tasks.length);
+	let next = 0;
+	const worker = async () => {
+		while (next < tasks.length) {
+			const i = next++;
+			out[i] = await tasks[i]();
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+	return out;
+}
+
+interface RawItems {
+	raw: RawWorkItem[];
+	cut: { opened: boolean; closed: boolean };
+}
+
+/**
+ * Every raw work item for the board. Independent lists (open and closed, and in project mode each
+ * project's) are fetched at the same time; `raw` keeps the order they'd have had one after another
+ * (open before closed, projects in registry order), so de-duplication picks the same copy.
+ * `projects` is only needed in project mode.
+ */
+async function fetchRawItems(
 	cfg: ServerConfig,
 	cred: Credential,
 	c: Capabilities,
-	reg: FieldRegistry
-): Promise<ItemsEntry> {
+	projects: FieldRegistry['projects'] | null
+): Promise<RawItems> {
 	const cutoff = Date.now() - cfg.closedDaysMax * 86_400_000;
-	const raw: RawWorkItem[] = [];
-	const cut = { opened: false, closed: false };
-	const add = async (query: string, root: 'group' | 'project', path: string, state: 'opened' | 'closed') => {
-		const r = await fetchConnection(cfg, cred, query, root, path, state, state === 'closed' ? cutoff : null);
-		raw.push(...r.nodes);
-		if (r.capped) cut[state] = true;
-	};
+	const list = (query: string, root: 'group' | 'project', path: string, state: 'opened' | 'closed') => async () => ({
+		state,
+		...(await fetchConnection(cfg, cred, query, root, path, state, state === 'closed' ? cutoff : null))
+	});
 	const gq = groupWorkItemsQuery(c);
-	await add(gq, 'group', cfg.group, 'opened');
+	const tasks = [list(gq, 'group', cfg.group, 'opened')];
 	if (cfg.itemsMode === 'group') {
-		if (cfg.closedDaysMax > 0) await add(gq, 'group', cfg.group, 'closed');
+		if (cfg.closedDaysMax > 0) tasks.push(list(gq, 'group', cfg.group, 'closed'));
 	} else {
 		// Fallback: epics from the group, issues/tasks from each project.
 		const pq = projectWorkItemsQuery(c);
-		for (const p of reg.projects) {
-			await add(pq, 'project', p.fullPath, 'opened');
-			if (cfg.closedDaysMax > 0) await add(pq, 'project', p.fullPath, 'closed');
+		for (const p of projects ?? []) {
+			tasks.push(list(pq, 'project', p.fullPath, 'opened'));
+			if (cfg.closedDaysMax > 0) tasks.push(list(pq, 'project', p.fullPath, 'closed'));
 		}
 	}
+	const results = await inParallel(tasks, cfg.itemsMode === 'group' ? 2 : LIST_CONCURRENCY);
+	const cut = { opened: false, closed: false };
+	for (const r of results) if (r.capped) cut[r.state] = true;
+	return { raw: results.flatMap((r) => r.nodes), cut };
+}
 
+function buildItems(cfg: ServerConfig, reg: FieldRegistry, { raw, cut }: RawItems): ItemsEntry {
+	const cutoff = Date.now() - cfg.closedDaysMax * 86_400_000;
 	const seen = emptySeen();
 	const projectPaths = new Set(reg.projects.map((p) => p.fullPath));
 	const byId = new Map<string, WorkItem>();
@@ -260,12 +296,24 @@ async function fetchAll(session: Session, baseCfg: ServerConfig, key: string, fo
 	// GraphQL needs the group's path; GITLAB_GROUP may be a numeric id (review M6)
 	const cfg = { ...baseCfg, group: await groupPath(baseCfg, cred) };
 	const c = await capabilities(cfg, cred);
-	let schema = schemaCache.get(key);
-	if (!schema || forceSchema || Date.now() - schema.at >= cfg.schemaCacheMs) {
-		schema = { at: Date.now(), registry: await fetchSchema(cfg, cred, c) };
-		remember(schemaCache, key, schema);
+	const cached = schemaCache.get(key);
+	const schemaFresh = !!cached && !forceSchema && Date.now() - cached.at < cfg.schemaCacheMs;
+	const schemaP: Promise<SchemaEntry> = schemaFresh
+		? Promise.resolve(cached!)
+		: fetchSchema(cfg, cred, c).then((registry) => ({ at: Date.now(), registry }));
+	// Group mode lists items without the schema, so both are fetched at once. Project mode needs the
+	// schema's project list first. (The schema is still needed to normalize the items: project paths.)
+	let rawP: Promise<RawItems>;
+	if (cfg.itemsMode === 'group') {
+		rawP = fetchRawItems(cfg, cred, c, null);
+		// If the schema fails first, the items' own rejection is still handled here, never unhandled.
+		rawP.catch(() => {});
+	} else {
+		rawP = schemaP.then((s) => fetchRawItems(cfg, cred, c, s.registry.projects));
 	}
-	const items = await fetchItems(cfg, cred, c, schema.registry);
+	const schema = await schemaP;
+	if (!schemaFresh) remember(schemaCache, key, schema);
+	const items = buildItems(cfg, schema.registry, await rawP);
 	remember(itemsCache, key, items);
 	return { schema, items };
 }

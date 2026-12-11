@@ -1,6 +1,21 @@
+<script lang="ts" module>
+	let renderer: Promise<typeof import('$lib/client/markdown').renderMarkdown> | null = null;
+	/** One import for every Markdown block on the page; tried again if it failed. */
+	function loadRenderer() {
+		renderer ??= import('$lib/client/markdown').then(
+			(m) => m.renderMarkdown,
+			(err) => {
+				renderer = null;
+				throw err;
+			}
+		);
+		return renderer;
+	}
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { renderMarkdown } from '$lib/client/markdown';
+	import type { renderMarkdown as RenderMarkdown } from '$lib/client/markdown';
 
 	/**
 	 * GitLab Markdown (comments, descriptions) as sanitized HTML. See src/lib/client/markdown.ts.
@@ -8,6 +23,9 @@
 	 * DOMPurify needs the DOM, so the HTML is only built in the browser. Until then (server render,
 	 * hydration) it shows `fallback` as plain text, or the Markdown itself: Svelte doesn't repair
 	 * an {@html} block that differs between server and browser, so the two must never be mixed up.
+	 *
+	 * The renderer (marked + DOMPurify, about a fifth of the page's script) is loaded on first use,
+	 * not with the page: most pages show no Markdown until an item is opened.
 	 */
 	let {
 		text,
@@ -23,17 +41,24 @@
 		class?: string;
 	} = $props();
 
-	let mounted = $state(false);
+	let render = $state<typeof RenderMarkdown | null>(null);
 	onMount(() => {
-		mounted = true;
+		let alive = true;
+		loadRenderer().then(
+			(fn) => alive && (render = fn),
+			() => {
+				/* offline / new deploy removed the chunk: keep showing the plain text */
+			}
+		);
+		return () => (alive = false);
 	});
 	const plain = $derived((fallback ?? text).split(/\n{2,}/));
 </script>
 
-{#if mounted}
+{#if render}
 	<!-- The board's only {@html}: renderMarkdown sanitizes with DOMPurify (allowlisted tags, safe links only) -->
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-	<div class="md {cls}">{@html renderMarkdown(text, url)}</div>
+	<div class="md {cls}">{@html render(text, url)}</div>
 {:else}
 	<div class="md plain {cls}">
 		{#each plain as p, i (i)}<p>{p}</p>{/each}
