@@ -480,14 +480,18 @@ const server = createServer(async (req, res) => {
 					const raw = items.get(v.id);
 					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'DESCRIPTION', description: raw._.desc }] } : null } });
 				}
-				case 'BoardStatusHistory': {
+				case 'BoardStatusHistory':
+				case 'BoardStatusHistoryAsc': {
 					const raw = items.get(v.id);
-					// filter: ONLY_ACTIVITY, the newest `last`
-					const nodes = (discussions.get(v.id) ?? [])
-						.filter((d) => d.notes.every((x) => x.system))
-						.slice(-v.last)
-						.map((d) => ({ id: d.id, notes: { nodes: d.notes.map(({ id, body, createdAt, system }) => ({ id, body, createdAt, system })) } }));
-					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { nodes } }] } : null } });
+					// filter: ONLY_ACTIVITY; forward-only like GitLab (first/after), newest first with sort: CREATED_DESC
+					const all = (discussions.get(v.id) ?? []).filter((d) => d.notes.every((x) => x.system));
+					const ordered = op === 'BoardStatusHistory' ? [...all].reverse() : all;
+					const start = v.after ? Number(v.after) : 0;
+					const page = ordered.slice(start, start + v.first);
+					const end = start + page.length;
+					const nodes = page.map((d) => ({ id: d.id, notes: { nodes: d.notes.map(({ id, body, createdAt, system }) => ({ id, body, createdAt, system })) } }));
+					const pageInfo = { hasNextPage: end < ordered.length, endCursor: String(end) };
+					return json(res, 200, { data: { workItem: raw ? { id: raw.id, widgets: [{ type: 'NOTES', discussions: { pageInfo, nodes } }] } : null } });
 				}
 				case 'BoardComments': {
 					const raw = items.get(v.id);

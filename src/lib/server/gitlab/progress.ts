@@ -16,8 +16,8 @@
 import type { OptionDef } from '$lib/fields/types';
 import type { Session } from '../session';
 import { serverConfig } from '../config';
-import { credentialFor, graphql } from './client';
-import { STATUS_HISTORY_MAX, STATUS_HISTORY_QUERY } from './queries';
+import { GitLabError, credentialFor, graphql } from './client';
+import { STATUS_HISTORY_ASC_QUERY, STATUS_HISTORY_MAX, STATUS_HISTORY_PAGES, STATUS_HISTORY_QUERY } from './queries';
 
 export interface ActivityNote {
 	body: string;
@@ -57,10 +57,21 @@ export function inProgressSince(notes: ActivityNote[], statuses: OptionDef[]): s
 	return since;
 }
 
+type RawDiscussions = {
+	pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+	nodes?: ({ notes?: { nodes?: (ActivityNote | null)[] } } | null)[];
+};
 interface RawHistory {
-	workItem: {
-		widgets?: { discussions?: { nodes?: ({ notes?: { nodes?: (ActivityNote | null)[] } } | null)[] } }[];
-	} | null;
+	workItem: { widgets?: { discussions?: RawDiscussions }[] } | null;
+}
+
+function notesOf(data: RawHistory): { notes: ActivityNote[]; page?: RawDiscussions['pageInfo'] } {
+	const widgets = data.workItem?.widgets ?? [];
+	const notes = widgets
+		.flatMap((w) => w.discussions?.nodes ?? [])
+		.flatMap((d) => d?.notes?.nodes ?? [])
+		.filter((n): n is ActivityNote => !!n && typeof n.body === 'string' && typeof n.createdAt === 'string');
+	return { notes, page: widgets.find((w) => w.discussions)?.discussions?.pageInfo };
 }
 
 const cache = new Map<string, { since: string | null; at: number }>();
@@ -68,14 +79,37 @@ const cache = new Map<string, { since: string | null; at: number }>();
 const TTL_MS = 30 * 60_000;
 const CACHE_MAX = 2000;
 
+/**
+ * null: not known yet. false: this GitLab rejected `sort` on discussions (before 18.4), so read oldest
+ * first instead. Only a rejected query (422) flips it; a network or permission error doesn't.
+ */
+let sortSupported: boolean | null = null;
+
 async function readSince(session: Session, id: string, statuses: OptionDef[]): Promise<string | null> {
 	const cfg = serverConfig();
-	const { data } = await graphql<RawHistory>(cfg, credentialFor(session, cfg), STATUS_HISTORY_QUERY, { id, last: STATUS_HISTORY_MAX });
-	const notes = (data.workItem?.widgets ?? [])
-		.flatMap((w) => w.discussions?.nodes ?? [])
-		.flatMap((d) => d?.notes?.nodes ?? [])
-		.filter((n): n is ActivityNote => !!n && typeof n.body === 'string' && typeof n.createdAt === 'string');
-	return inProgressSince(notes, statuses);
+	const cred = credentialFor(session, cfg);
+	if (sortSupported !== false) {
+		try {
+			const { data } = await graphql<RawHistory>(cfg, cred, STATUS_HISTORY_QUERY, { id, first: STATUS_HISTORY_MAX });
+			sortSupported = true;
+			return inProgressSince(notesOf(data).notes, statuses);
+		} catch (err) {
+			if (sortSupported === true || !(err instanceof GitLabError && err.status === 422)) throw err;
+			sortSupported = false;
+			console.warn('[progress] GitLab rejected discussions(sort:); reading activity oldest first (GitLab before 18.4?)');
+		}
+	}
+	const notes: ActivityNote[] = [];
+	let after: string | null = null;
+	for (let page = 0; page < STATUS_HISTORY_PAGES; page++) {
+		const { data } = await graphql<RawHistory>(cfg, cred, STATUS_HISTORY_ASC_QUERY, { id, first: STATUS_HISTORY_MAX, after });
+		const r = notesOf(data);
+		notes.push(...r.notes);
+		if (!r.page?.hasNextPage || !r.page.endCursor) return inProgressSince(notes, statuses);
+		after = r.page.endCursor;
+	}
+	// More activity than we read: the newest status change may be past the last page. No marks, not a guess.
+	return null;
 }
 
 /** For each item id (with its current status id): since when it has been In progress. A few at a time. */
