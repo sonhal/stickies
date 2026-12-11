@@ -107,13 +107,31 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
     delete only touches a note the server just read from that item's comments.
   - The **kiosk** never shows internal notes (a wall screen is for the room), and shows comments read-only
     unless `KIOSK_EDIT` is on; then it can comment like a signed-in user, as `GITLAB_TOKEN`'s user.
+- **Labels:** `/labels` (sidebar → *Labels*, or *Manage labels* in the palette) lists the labels of the board's
+  group or of one of its projects, and lets you **create**, **rename**, **recolour**, **describe** and **delete**
+  them (delete asks first and says how many open issues have the label; GitLab removes it from every item).
+  An issue's label picker also offers **Create group label "…"** for a name that doesn't exist yet: the label
+  is created in the group with a preset colour and put on the issue.
+  - Only the group's **own** labels and each project's **own** labels can be changed: the server checks that a
+    label belongs to the group or project the request names before it changes it. Labels of parent groups
+    and subgroups are left to GitLab. Archived projects aren't listed.
+  - Done with your own token through GitLab's REST labels API (GraphQL can't update or delete labels), so
+    GitLab decides who may manage labels (normally Planner/Reporter and up). Same checks as every write
+    (same origin, JSON, rate limit). Signed-in users only: the **kiosk** can't manage labels, even with `KIOSK_EDIT`.
+  - A change from the board marks **every viewer's** cached schema out of date, so it shows on everyone's next
+    load (the 60 s poll), not after `SCHEMA_CACHE_SECONDS`.
+- **Refresh** (top right, or *Refresh from GitLab* in the palette) reloads issues **and** labels, fields,
+  milestones and projects from GitLab right away, skipping the caches, so changes made in GitLab itself (a
+  renamed label, a new custom field option) show at once. It is throttled to once every 5 s per user. The
+  automatic poll every 60 s still uses the caches: changes made in GitLab show there after `CACHE_SECONDS`
+  (items) or `SCHEMA_CACHE_SECONDS` (labels and fields).
 - **Projects and epics with progress:** the sidebar lists projects with open work and open epics;
   `/epics` lists epics with progress from GitLab's rolled-up counts, with search, filters (status, assignee,
   label), sortable columns and grouping (status, assignee, parent epic), kept in the URL; `/epics/<id>` shows an epic's issues
   through any view.
 - **Custom fields are discovered at runtime.** No code or default config depends on a field name or option
   value. A new, renamed, reordered or removed field or option shows up after the next schema refresh
-  (≤ 10 minutes). A view that refers to a field that's gone still loads: the rule shows as a struck-through
+  (≤ 10 minutes, or at once with **Refresh**). A view that refers to a field that's gone still loads: the rule shows as a struck-through
   "field removed" chip and is ignored.
 - **Keyboard:** press `?` for the full list. `⌘/Ctrl K` command palette · `j`/`k` or `↑`/`↓` move · `Enter`/`o` open ·
   `Esc` close · `/` search · `f` add a filter · `c` create · `s` status · `a` assignees · `i` assign to me · `l` labels ·
@@ -183,7 +201,7 @@ effort, weight and status), to see how views and matrices look with real volume.
 | `CLOSED_DAYS_MAX` | `30` | Closed items older than this aren't fetched. Caps the "Completed issues" option. |
 | `ITEMS_MAX` | `5000` | Most open items fetched (and, separately, most recently closed ones), newest-updated first. Past it the board shows a warning. Loading takes about 3 s per 100 items on first load. |
 | `CACHE_SECONDS` | `30` | Per-viewer item cache. |
-| `SCHEMA_CACHE_SECONDS` | `600` | Per-viewer field schema cache (custom fields, statuses, projects, labels…). |
+| `SCHEMA_CACHE_SECONDS` | `600` | Per-viewer field schema cache (custom fields, statuses, projects, labels…). **Refresh** skips it; a label change made from the board ends it for every viewer. |
 | `WRITE_RATE_PER_MINUTE` | `60` | Writes per signed-in user per minute. |
 | `GITLAB_ITEMS_MODE` | `group` | `group`: one `group.workItems(includeDescendants)` query. `projects`: one query per project, if your GitLab's group query doesn't return project issues (the introspection script tells you). |
 | `GITLAB_LABEL_FILTER` | | Only items that have ALL these labels (comma-separated titles). |
@@ -479,7 +497,8 @@ If something differs, fix it in those three files and refresh the fixtures in
 
 - **Per-viewer caches.** Items (30 s) and the field schema (10 min) are cached per signed-in user, never shared,
   because two people can have different GitLab permissions. Kiosk screens share one entry. A write updates
-  the writer's cache entry in place; others see it on their next refresh.
+  the writer's cache entry in place; others see it on their next refresh. A label change from the board
+  only marks every viewer's schema as out of date; each viewer then reloads it with their own token.
 - **No tokens in the browser**, sealed cookies, `cache-control: private, no-store` on data.
 - **Text, or sanitized Markdown.** Descriptions and comments are rendered as Markdown only through
   `renderMarkdown` (`marked`, then DOMPurify against a strict allowlist; see Comments above), the board's one
@@ -540,7 +559,9 @@ Unit tests cover: field resolution (renamed field, removed option, reordered opt
 the matrix split with 2/3/4/7 options and rank direction, filter/group/sort and the completed window,
 view validation, migration and fuzzing, share links, localStorage views (corrupt and blocked storage), the
 normalizer against fixtures, the write path (invalid option id, field not applicable to the type, read-only
-fields, kiosk refused, cross-origin refused, rate limit, scoped labels, parent cycles), board drops, epic
+fields, kiosk refused, cross-origin refused, rate limit, scoped labels, parent cycles), label management
+(where labels may be changed, own-label check, GitLab's refusals, kiosk refused), the board caches (Refresh,
+its throttle, schema invalidation after a label change), board drops, epic
 progress, the token scope check (a sign-in token whose scope isn't exactly `api` is refused), sessions and PKCE.
 
 Smoke tests (Playwright, against the fake GitLab):

@@ -54,6 +54,15 @@ const statuses = new Map();
 for (const t of group.workItemTypes.nodes)
 	for (const d of t.widgetDefinitions ?? []) for (const s of d.allowedStatuses ?? []) statuses.set(s.id, s);
 const labelsById = Object.fromEntries(group.labels.nodes.map((l) => [l.id, l]));
+// Project labels: not in the group's schema list (GitLab's group.labels has group labels only),
+// but usable on that project's items and managed on the /labels page through REST.
+const projectLabels = {
+	'acme/platform/api': [{ id: 'gid://gitlab/ProjectLabel/601', title: 'flaky', color: '#ed9121', description: 'Fails now and then' }],
+	'acme/platform/web': [],
+	'acme/platform/data': []
+};
+for (const list of Object.values(projectLabels)) for (const l of list) labelsById[l.id] = l;
+let nextLabelId = 700;
 const milestonesById = Object.fromEntries(group.milestones.nodes.map((m) => [m.id, m]));
 const iterationsById = Object.fromEntries(group.iterations.nodes.map((m) => [m.id, m]));
 const fieldsById = Object.fromEntries(group.customFields.nodes.map((f) => [f.id, f]));
@@ -556,6 +565,56 @@ const server = createServer(async (req, res) => {
 					return json(res, 200, { data: { __type: null } });
 				default:
 					return json(res, 200, { errors: [{ message: `fake-gitlab: unknown operation ${op}` }] });
+			}
+		}
+		// REST labels API (the /labels page): /groups/:id/labels and /projects/:id/labels, own labels only.
+		// "[forbid]" in a name answers 403, like a user without the right role.
+		const lm = /^\/api\/v4\/(groups|projects)\/([^/]+)\/labels(?:\/(\d+))?$/.exec(url.pathname);
+		if (lm) {
+			const [, kind, encoded, idText] = lm;
+			const path = decodeURIComponent(encoded);
+			const list = kind === 'groups' ? (path === group.fullPath ? group.labels.nodes : null) : projectLabels[path];
+			if (!list) return json(res, 404, { message: '404 Not found' });
+			const gidPrefix = kind === 'groups' ? 'gid://gitlab/GroupLabel/' : 'gid://gitlab/ProjectLabel/';
+			const restLabel = (l) => ({
+				id: Number(l.id.slice(l.id.lastIndexOf('/') + 1)),
+				name: l.title,
+				color: l.color,
+				text_color: '#FFFFFF',
+				description: l.description ?? null,
+				open_issues_count: [...items.values()].filter((r) => r.state === 'OPEN' && r._.labels.includes(l.id)).length,
+				is_project_label: kind === 'projects'
+			});
+			const find = () => list.find((l) => l.id === gidPrefix + idText);
+			const taken = (name, except) => list.some((l) => l !== except && l.title.toLowerCase() === String(name).toLowerCase());
+			if (req.method === 'GET' && !idText) return json(res, 200, list.map(restLabel));
+			const body = req.method === 'DELETE' ? {} : JSON.parse((await readBody(req)) || '{}');
+			if (String(body.name ?? body.new_name ?? '').includes('[forbid]')) return json(res, 403, { message: '403 Forbidden' });
+			if (req.method === 'POST' && !idText) {
+				writes++;
+				if (taken(body.name)) return json(res, 409, { message: 'Label already exists' });
+				const l = { id: gidPrefix + nextLabelId++, title: body.name, color: body.color, description: body.description ?? null };
+				list.push(l);
+				labelsById[l.id] = l;
+				return json(res, 201, restLabel(l));
+			}
+			const l = idText ? find() : null;
+			if (!l) return json(res, 404, { message: '404 Label Not Found' });
+			if (req.method === 'PUT') {
+				writes++;
+				if (body.new_name !== undefined && taken(body.new_name, l)) return json(res, 400, { message: { title: ['has already been taken'] } });
+				if (body.new_name !== undefined) l.title = body.new_name;
+				if (body.color !== undefined) l.color = body.color;
+				if (body.description !== undefined) l.description = body.description;
+				return json(res, 200, restLabel(l));
+			}
+			if (req.method === 'DELETE') {
+				writes++;
+				list.splice(list.indexOf(l), 1);
+				delete labelsById[l.id];
+				for (const r of items.values()) r._.labels = r._.labels.filter((x) => x !== l.id);
+				res.writeHead(204);
+				return res.end();
 			}
 		}
 		json(res, 404, { message: '404 Not Found' });

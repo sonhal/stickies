@@ -23,9 +23,14 @@
 		onpick: (id: string) => void;
 		icon?: Snippet<[PickOption]>;
 		autofocus?: boolean;
+		/**
+		 * Offer to create what was typed when no option has exactly that name, e.g. "Create group
+		 * label “x”". Shown as the last row; Enter picks it when it is the active row.
+		 */
+		create?: { text: (q: string) => string; run: (q: string) => void; busy?: boolean };
 	}
 
-	let { options, selected = [], multi = false, placeholder = 'Search…', onpick, icon, autofocus = true }: Props = $props();
+	let { options, selected = [], multi = false, placeholder = 'Search…', onpick, icon, autofocus = true, create }: Props = $props();
 
 	let q = $state('');
 	let active = $state(0);
@@ -39,6 +44,14 @@
 		options.filter((o) => !q.trim() || `${o.badge ?? ''} ${o.label} ${o.hint ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))
 	);
 	const shown = $derived(matches.slice(0, LIMIT));
+	const typed = $derived(q.trim());
+	const canCreate = $derived(!!create && !!typed && !options.some((o) => o.label.toLowerCase() === typed.toLowerCase()));
+	/** Rows the keyboard moves through: the options, then "Create …" */
+	const rows = $derived(shown.length + (canCreate ? 1 : 0));
+
+	function runCreate() {
+		if (create && canCreate && !create.busy) create.run(typed);
+	}
 
 	$effect(() => {
 		if (autofocus) input?.focus();
@@ -51,7 +64,7 @@
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
-			active = Math.min(shown.length - 1, active + 1);
+			active = Math.min(rows - 1, active + 1);
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
 			active = Math.max(0, active - 1);
@@ -59,6 +72,7 @@
 			e.preventDefault();
 			const o = shown[active];
 			if (o) onpick(o.id);
+			else if (active === shown.length) runCreate();
 		}
 	}
 </script>
@@ -74,7 +88,7 @@
 		role="combobox"
 		aria-expanded="true"
 		aria-controls={listId}
-		aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
+		aria-activedescendant={active < rows ? `${listId}-${active}` : undefined}
 		onkeydown={onKey}
 	/>
 	<!-- Hover follows real mouse movement only (mousemove, not mouseenter): when the list or the
@@ -99,10 +113,26 @@
 				{#if !multi && selected.includes(o.id)}<span class="hint" aria-hidden="true">✓</span>{/if}
 			</button>
 		{:else}
-			<p class="empty">No matches</p>
+			{#if !canCreate}<p class="empty">No matches</p>{/if}
 		{/each}
 		{#if matches.length > shown.length}
 			<p class="empty">{matches.length - shown.length} more: type to narrow the list</p>
+		{/if}
+		{#if canCreate && create}
+			<button
+				type="button"
+				id="{listId}-{shown.length}"
+				class="menu-item create"
+				class:active={active === shown.length}
+				role="option"
+				aria-selected="false"
+				disabled={create.busy}
+				onmousemove={() => (active = shown.length)}
+				onclick={runCreate}
+			>
+				<span class="plus" aria-hidden="true">+</span>
+				<span class="label">{create.busy ? 'Creating…' : create.text(typed)}</span>
+			</button>
 		{/if}
 	</div>
 </div>
@@ -146,6 +176,12 @@
 		height: 9px;
 		border-radius: 50%;
 		flex: none;
+	}
+	.create .plus {
+		width: 12px;
+		flex: none;
+		color: var(--accent);
+		font-weight: 700;
 	}
 	.empty {
 		margin: 6px 8px;

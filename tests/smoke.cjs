@@ -642,6 +642,38 @@ step('a cross-origin write is refused', async (p) => {
 	if (res.status() !== 403) throw new Error(`cross-origin write got ${res.status()}`);
 });
 
+step('labels: create, rename and delete on /labels, and the board picks each change up', async (p) => {
+	const boardLabels = () =>
+		p.evaluate(async () => (await (await fetch('/api/board')).json()).board.registry.fields.find((f) => f.key === 'native:labels').options.map((o) => o.label));
+	await open(p, '/');
+	await p.locator('nav[aria-label="Board navigation"] a[href="/labels"]').click();
+	await p.waitForURL('**/labels');
+	const list = p.locator('ul.list[aria-busy="false"]');
+	await list.locator('.chip', { hasText: 'tech debt' }).waitFor();
+	// Create
+	await p.click('button:has-text("New label")');
+	await p.fill('.new input[placeholder^="e.g."]', 'smoke label');
+	await p.click('.new button:has-text("Create label")');
+	await list.locator('.chip', { hasText: 'smoke label' }).waitFor();
+	if (!(await boardLabels()).includes('smoke label')) throw new Error('a new label is not on the board');
+	// Rename
+	await list.locator('li', { has: p.locator('.chip', { hasText: 'smoke label' }) }).locator('button:has-text("Edit")').click();
+	await list.locator('li form input[placeholder^="e.g."]').fill('smoke renamed');
+	await list.locator('li form button:has-text("Save")').click();
+	await list.locator('.chip', { hasText: 'smoke renamed' }).waitFor();
+	const renamed = await boardLabels();
+	if (!renamed.includes('smoke renamed') || renamed.includes('smoke label')) throw new Error(`the board kept the old name: ${renamed}`);
+	// Delete, after the confirmation
+	await list.locator('li', { has: p.locator('.chip', { hasText: 'smoke renamed' }) }).locator('button:has-text("Delete")').click();
+	await p.click('dialog[open] button:has-text("Delete label")');
+	await p.waitForSelector('text=Deleted label “smoke renamed”');
+	if ((await boardLabels()).includes('smoke renamed')) throw new Error('a deleted label is still on the board');
+	// A project lists only its own labels
+	await p.selectOption('.where select', { label: 'API · acme/platform/api' });
+	await list.locator('.chip', { hasText: 'flaky' }).waitFor();
+	if (await list.locator('.chip', { hasText: 'tech debt' }).count()) throw new Error('a project lists group labels as its own');
+});
+
 step('Prioritization section: priority × effort renders (no Eisenhower), Display is hidden, views have no Matrix', async (p) => {
 	await open(p, '/');
 	const nav = p.locator('nav[aria-label="Board navigation"]');
@@ -843,6 +875,14 @@ step('the kiosk shows config views and cannot write', async (p, ctx, browser) =>
 		data: { itemId: 'gid://gitlab/WorkItem/2000' }
 	});
 	if (del.status() !== 403) throw new Error(`kiosk delete got ${del.status()}`);
+	// Labels are managed by signed-in users only, never by the kiosk (even with KIOSK_EDIT)
+	if (await kp.locator('nav a[href="/labels"]').count()) throw new Error('kiosk links to /labels');
+	if ((await kp.request.get(BASE + '/api/labels')).status() !== 403) throw new Error('kiosk can list labels');
+	const label = await kp.request.post(BASE + '/api/labels', {
+		headers: { origin: BASE, 'content-type': 'application/json' },
+		data: { namespace: 'group', name: 'kiosk', color: '#ffffff' }
+	});
+	if (label.status() !== 403) throw new Error(`kiosk label create got ${label.status()}`);
 	await k.close();
 });
 

@@ -4,6 +4,9 @@
  * - Capabilities (which optional GraphQL types exist): instance-wide, not viewer data, 1 h.
  * - Schema → FieldRegistry: per viewer, SCHEMA_CACHE_SECONDS (default 10 min).
  * - Items: per viewer, CACHE_SECONDS (default 30 s). Writes update the entry in place.
+ * - `fresh` (the Refresh button): skips both caches for that viewer, at most every FRESH_MIN_MS.
+ * - invalidateSchemas() (a label changed from the board): every viewer's schema is reloaded on
+ *   their next load, so a renamed or new label shows for everyone, not only for whoever changed it.
  *
  * Two people can see different items and fields, so one viewer's data is never served to another.
  */
@@ -42,6 +45,11 @@ import {
 const PAGE_SIZE = 100;
 const CAPS_MS = 3_600_000;
 const MAX_ENTRIES = 200;
+/**
+ * Refresh skips the caches, but not more often than this per viewer: a held-down key or a script
+ * clicking Refresh must not turn into a stream of full GitLab loads.
+ */
+export const FRESH_MIN_MS = 5_000;
 
 // ---- Capabilities --------------------------------------------------------------------------------
 
@@ -79,7 +87,27 @@ interface ItemsEntry {
 
 const schemaCache = new Map<string, SchemaEntry>();
 const itemsCache = new Map<string, ItemsEntry>();
-const inFlight = new Map<string, Promise<{ schema: SchemaEntry; items: ItemsEntry }>>();
+/** One load per viewer at a time; `fresh` says it reloads the schema too, `at` when it started. */
+const inFlight = new Map<string, { p: Promise<{ schema: SchemaEntry; items: ItemsEntry }>; fresh: boolean; at: number }>();
+
+/**
+ * Schemas loaded at or before this time are out of date. A schema entry's `at` is when its load
+ * STARTED, so a load that was already running when a label changed counts as out of date too.
+ */
+let schemaEpoch = 0;
+
+/**
+ * Something every viewer's schema shows changed in GitLab (a label was created, renamed,
+ * recoloured or deleted from the board): reload it on everyone's next load. Each viewer still
+ * reloads with their own token, so nothing is shared between viewers.
+ */
+export function invalidateSchemas(now = Date.now()) {
+	schemaEpoch = Math.max(schemaEpoch, now);
+}
+
+function schemaFresh(entry: SchemaEntry | undefined, cfg: ServerConfig, now = Date.now()): entry is SchemaEntry {
+	return !!entry && entry.at > schemaEpoch && now - entry.at < cfg.schemaCacheMs;
+}
 
 function remember<T>(map: Map<string, T>, key: string, entry: T) {
 	map.delete(key); // re-insert so Map order = least recently used first
@@ -297,10 +325,13 @@ async function fetchAll(session: Session, baseCfg: ServerConfig, key: string, fo
 	const cfg = { ...baseCfg, group: await groupPath(baseCfg, cred) };
 	const c = await capabilities(cfg, cred);
 	const cached = schemaCache.get(key);
-	const schemaFresh = !!cached && !forceSchema && Date.now() - cached.at < cfg.schemaCacheMs;
-	const schemaP: Promise<SchemaEntry> = schemaFresh
+	const useCached = !forceSchema && schemaFresh(cached, cfg);
+	// `at` is taken before the load starts: a load that was running when a label changed counts as
+	// out of date (see schemaEpoch)
+	const at = Date.now();
+	const schemaP: Promise<SchemaEntry> = useCached
 		? Promise.resolve(cached!)
-		: fetchSchema(cfg, cred, c).then((registry) => ({ at: Date.now(), registry }));
+		: fetchSchema(cfg, cred, c).then((registry) => ({ at, registry }));
 	// Group mode lists items without the schema, so both are fetched at once. Project mode needs the
 	// schema's project list first. (The schema is still needed to normalize the items: project paths.)
 	let rawP: Promise<RawItems>;
@@ -312,7 +343,7 @@ async function fetchAll(session: Session, baseCfg: ServerConfig, key: string, fo
 		rawP = schemaP.then((s) => fetchRawItems(cfg, cred, c, s.registry.projects));
 	}
 	const schema = await schemaP;
-	if (!schemaFresh) remember(schemaCache, key, schema);
+	if (!useCached) remember(schemaCache, key, schema);
 	const items = buildItems(cfg, schema.registry, await rawP);
 	remember(itemsCache, key, items);
 	return { schema, items };
@@ -347,7 +378,12 @@ function emptyBoard(problem: LoadProblem, cfg: ServerConfig | null): BoardData {
 	};
 }
 
-export async function loadBoard(session: Session, opts: { refreshSchema?: boolean } = {}): Promise<BoardData> {
+/**
+ * The viewer's board, from the cache when it is recent enough.
+ * `fresh`: someone pressed Refresh. Reload items and the schema (labels, fields, milestones …) from
+ * GitLab now, unless this viewer's data is less than FRESH_MIN_MS old.
+ */
+export async function loadBoard(session: Session, opts: { fresh?: boolean } = {}): Promise<BoardData> {
 	let cfg: ServerConfig;
 	try {
 		cfg = serverConfig();
@@ -364,21 +400,26 @@ export async function loadBoard(session: Session, opts: { refreshSchema?: boolea
 	const key = viewerKey(session);
 	const schemaHit = schemaCache.get(key);
 	const itemsHit = itemsCache.get(key);
-	if (
-		!opts.refreshSchema &&
-		schemaHit &&
-		itemsHit &&
-		Date.now() - itemsHit.at < cfg.cacheMs &&
-		Date.now() - schemaHit.at < cfg.schemaCacheMs
-	) {
+	const now = Date.now();
+	// Refresh within FRESH_MIN_MS of the last full load is answered like a normal load
+	const fresh = !!opts.fresh && !(schemaHit && itemsHit && now - schemaHit.at < FRESH_MIN_MS && now - itemsHit.at < FRESH_MIN_MS);
+	if (!fresh && schemaFresh(schemaHit, cfg, now) && itemsHit && now - itemsHit.at < cfg.cacheMs) {
 		return compose(cfg, schemaHit, itemsHit);
 	}
 
-	let p = inFlight.get(key);
-	if (!p) {
-		p = fetchAll(session, cfg, key, !!opts.refreshSchema).finally(() => inFlight.delete(key));
-		inFlight.set(key, p);
+	let running = inFlight.get(key);
+	if (!running || (fresh && !running.fresh) || running.at < schemaEpoch) {
+		// A Refresh while a normal load runs waits for it, then loads again with the schema: the
+		// running load may have read the schema from the cache before GitLab changed. The same for
+		// a load that started before a label changed (invalidateSchemas).
+		const before = running?.p.catch(() => undefined);
+		const p = (before ? before.then(() => fetchAll(session, cfg, key, fresh)) : fetchAll(session, cfg, key, fresh)).finally(() => {
+			if (inFlight.get(key)?.p === p) inFlight.delete(key);
+		});
+		running = { p, fresh, at: now };
+		inFlight.set(key, running);
 	}
+	const p = running.p;
 
 	try {
 		const { schema, items } = await p;
@@ -454,6 +495,7 @@ export async function capabilitiesFor(session: Session): Promise<Capabilities> {
 /** Test hook */
 export function _resetCaches() {
 	caps = null;
+	schemaEpoch = 0;
 	schemaCache.clear();
 	itemsCache.clear();
 	inFlight.clear();
