@@ -4,6 +4,8 @@
 	import { getUi } from '$lib/client/ui.svelte';
 	import { appliesTo, optionById, orderedOptions, valueIds } from '$lib/fields/registry';
 	import { toggleLabel, labelScope } from '$lib/fields/apply';
+	import { createLabel } from '$lib/client/labels';
+	import { checkLabelName, presetColorFor } from '$lib/labels';
 	import type { FieldKey, WorkItem } from '$lib/fields/types';
 	import Popover from './ui/Popover.svelte';
 	import OptionPicker, { type PickOption } from './ui/OptionPicker.svelte';
@@ -79,6 +81,37 @@
 		if (id === '__none') board.update(item.id, key, null);
 		else if (!ids.includes(id)) board.update(item.id, key, id);
 		close();
+	}
+
+	// ---- "Create group label “x”" in the label picker ----------------------------------------------
+	// A group label, so it can go on any issue or epic in the group. Signed-in users only (not the
+	// kiosk); GitLab decides whether they may create labels. Once the board has reloaded with the new
+	// label, it is put on this item like a normal pick.
+	let creating = $state(false);
+	const labelCreate = $derived(
+		field?.key === 'native:labels' && ui.canManageLabels
+			? { text: (q: string) => `Create group label “${q}”`, run: createAndApply, busy: creating }
+			: undefined
+	);
+
+	async function createAndApply(text: string) {
+		const name = checkLabelName(text);
+		if (!name.ok) return ui.toast(name.error, 'error');
+		creating = true;
+		try {
+			const r = await createLabel({ namespace: 'group', name: name.name, color: presetColorFor(name.name) });
+			if (!r.ok) return ui.toast(r.error, 'error');
+			await ui.refresh(true);
+			const f = board.field('native:labels');
+			const option = f?.options?.find((o) => o.label === r.label.name);
+			const current = board.byId.get(item.id);
+			if (!f || !option || !current) return ui.toast(`Created label “${r.label.name}”. Refresh to use it.`);
+			const now = valueIds(current.values[key]);
+			if (!now.includes(option.id)) board.update(item.id, key, toggleLabel(f, now, option.id));
+			ui.toast(`Created label “${r.label.name}”`);
+		} finally {
+			creating = false;
+		}
 	}
 
 	function saveScalar(close: () => void, clear = false) {
@@ -160,6 +193,7 @@
 					{multi}
 					placeholder="{field.name}…"
 					onpick={(id) => pick(id, close)}
+					create={labelCreate}
 				>
 					{#snippet icon(o)}
 						{#if field.kind === 'status'}<StatusIcon status={optionById(field, o.id)} size={12} />

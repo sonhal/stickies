@@ -94,6 +94,100 @@ export async function graphql<T>(
 	return { data: body.data, errors };
 }
 
+// ---- REST ----------------------------------------------------------------------------------------
+// Most of the board speaks GraphQL. Label management uses REST: GitLab's GraphQL API can create a
+// label but not rename, recolour or delete one, and the REST labels API does all of it for both
+// groups and projects. Same token, same timeout.
+
+function authHeaders(cred: Credential): Record<string, string> {
+	return cred.kind === 'oauth' ? { Authorization: `Bearer ${cred.token}` } : { 'PRIVATE-TOKEN': cred.token };
+}
+
+export interface RestResponse<T> {
+	/** Parsed JSON, or null for an empty answer (DELETE → 204) */
+	data: T | null;
+	/** The next page from GitLab's x-next-page header, for list endpoints */
+	nextPage: number | null;
+}
+
+/**
+ * GitLab's REST validation errors → one short line, e.g. { message: { title: ['has already been
+ * taken'] } } → "title has already been taken". Only used for 400/409/422, where the text is the
+ * useful part ("that name is taken"); other statuses get fixed texts, as in graphql().
+ * The result is shown as text (never HTML), capped, without control characters.
+ */
+export function restErrorMessage(body: unknown): string | null {
+	if (!body || typeof body !== 'object') return null;
+	const b = body as { message?: unknown; error?: unknown };
+	const parts: string[] = [];
+	const add = (s: unknown) => {
+		if (typeof s === 'string' && s.trim()) parts.push(s.trim());
+	};
+	if (typeof b.message === 'string') add(b.message);
+	else if (b.message && typeof b.message === 'object') {
+		for (const [field, msgs] of Object.entries(b.message as Record<string, unknown>)) {
+			for (const m of Array.isArray(msgs) ? msgs : [msgs]) if (typeof m === 'string') add(`${field} ${m}`);
+		}
+	}
+	add(b.error);
+	if (!parts.length) return null;
+	// eslint-disable-next-line no-control-regex
+	return parts.join('; ').replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200);
+}
+
+/**
+ * One REST call: `path` is everything after /api/v4 (callers encode the path segments). Throws
+ * GitLabError with a status the routes map to their own answers.
+ */
+export async function rest<T>(
+	cfg: ServerConfig,
+	cred: Credential,
+	method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+	path: string,
+	body?: Record<string, unknown>
+): Promise<RestResponse<T>> {
+	const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders(cred) };
+	if (body) headers['Content-Type'] = 'application/json';
+	let res: Response;
+	try {
+		res = await fetch(`${cfg.gitlabUrl}/api/v4${path}`, {
+			method,
+			headers,
+			body: body ? JSON.stringify(body) : undefined,
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+	} catch (err) {
+		throw new GitLabError(`Could not reach GitLab (${err instanceof Error ? err.message : String(err)})`, 0);
+	}
+	const text = await res.text().catch(() => '');
+	let json: unknown = null;
+	if (text) {
+		try {
+			json = JSON.parse(text);
+		} catch {
+			if (res.ok) throw new GitLabError('GitLab returned something that is not JSON.', 502);
+		}
+	}
+	if (!res.ok) {
+		const s = res.status;
+		const message =
+			s === 401
+				? 'GitLab rejected the token.'
+				: s === 403
+					? "You don't have permission to do that in GitLab."
+					: s === 404
+						? 'Not found in GitLab, or you cannot see it.'
+						: s === 429
+							? 'GitLab is rate limiting the board. Wait a minute and try again.'
+							: s === 400 || s === 409 || s === 422
+								? `GitLab rejected the change: ${restErrorMessage(json) ?? 'invalid request'}`
+								: 'GitLab returned an error.';
+		throw new GitLabError(message, s);
+	}
+	const next = Number(res.headers.get('x-next-page'));
+	return { data: (json as T | null) ?? null, nextPage: Number.isInteger(next) && next > 0 ? next : null };
+}
+
 // ---- GITLAB_GROUP as a numeric id ----------------------------------------------------------------
 // GraphQL's group(fullPath:) only takes a path, but GITLAB_GROUP may be a numeric id (review M6).
 // The id is resolved once via REST (which accepts ids) and remembered. Only the id → path mapping
@@ -111,9 +205,7 @@ export async function groupPath(cfg: ServerConfig, cred: Credential): Promise<st
 	if (!isNumericGroup(cfg.group)) return cfg.group;
 	const known = resolvedGroupPaths.get(cfg.group);
 	if (known) return known;
-	const headers: Record<string, string> = { Accept: 'application/json' };
-	if (cred.kind === 'oauth') headers.Authorization = `Bearer ${cred.token}`;
-	else headers['PRIVATE-TOKEN'] = cred.token;
+	const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders(cred) };
 	let res: Response;
 	try {
 		res = await fetch(`${cfg.gitlabUrl}/api/v4/groups/${cfg.group}?with_projects=false`, {

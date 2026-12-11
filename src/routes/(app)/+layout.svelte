@@ -41,6 +41,8 @@
 	const ui = new UiState();
 	// svelte-ignore state_referenced_locally
 	ui.readOnly = !(data.viewer?.kind === 'user' || (data.viewer?.kind === 'kiosk' && data.viewer.edit));
+	// svelte-ignore state_referenced_locally
+	ui.canManageLabels = data.viewer?.kind === 'user';
 	setUi(ui);
 	board.notify = (text, kind) => ui.toast(text, kind);
 	board.onremove = (id) => ui.forget(id);
@@ -116,16 +118,32 @@
 	/** The board server didn't answer the last refresh: the data on screen is kept and marked as old */
 	let offline = $state(false);
 
+	/** A fresh refresh was asked for while another refresh ran: run it right after */
+	let freshQueued = false;
+	/** The refresh running now (with any fresh one queued behind it), so callers can wait for it */
+	let running: Promise<void> | null = null;
+
 	/**
 	 * Fetches the board as JSON rather than re-running the page load: if the board server is
 	 * restarting or the network drops, this is skipped and tried again on the next tick. A failed
 	 * SvelteKit navigation would swap the whole page for the browser's error screen.
+	 * `fresh` (Refresh button, palette, after a label change): the server reloads from GitLab now,
+	 * labels and fields included, instead of answering from its cache. The 60 s poll isn't fresh.
+	 * Resolves once the board on screen is updated (or the refresh failed).
 	 */
-	async function refresh() {
-		if (refreshing) return;
+	function refresh(fresh = false): Promise<void> {
+		if (running) {
+			if (fresh) freshQueued = true;
+			return running;
+		}
+		running = fetchBoard(fresh).finally(() => (running = null));
+		return running;
+	}
+
+	async function fetchBoard(fresh: boolean): Promise<void> {
 		refreshing = true;
 		try {
-			const res = await fetch('/api/board', { headers: { accept: 'application/json' }, cache: 'no-store' });
+			const res = await fetch(fresh ? '/api/board?fresh=1' : '/api/board', { headers: { accept: 'application/json' }, cache: 'no-store' });
 			if (res.status === 401) {
 				// Session ended: a full navigation, so the sign-in page loads fresh.
 				location.assign(`/signin?returnTo=${encodeURIComponent(page.url.pathname + page.url.search)}`);
@@ -140,7 +158,13 @@
 		} finally {
 			refreshing = false;
 		}
+		if (freshQueued) {
+			freshQueued = false;
+			await fetchBoard(true);
+		}
 	}
+	ui.refresh = refresh;
+	const refreshNow = () => refresh(true);
 
 	$effect(() => {
 		if (!settings.refreshSeconds) return;
@@ -465,10 +489,12 @@
 			out.push({ id: 'act:undo', group: 'Actions', label: 'Undo the last change', hint: isMac ? '⌘ Z' : 'Ctrl Z', run: () => board.undo() });
 		out.push(
 			{ id: 'act:shortcuts', group: 'Actions', label: 'Keyboard shortcuts', hint: '?', keywords: 'keys help hotkeys', run: () => (ui.shortcutsOpen = true) },
-			{ id: 'act:refresh', group: 'Actions', label: 'Refresh from GitLab', run: refresh },
+			{ id: 'act:refresh', group: 'Actions', label: 'Refresh from GitLab', keywords: 'reload sync labels', run: refreshNow },
 			{ id: 'act:theme', group: 'Actions', label: 'Switch theme (auto / dark / light)', run: cycleTheme },
 			{ id: 'go:epics', group: 'Actions', label: 'Go to epics', hint: 'G E', run: () => goto('/epics') }
 		);
+		if (ui.canManageLabels)
+			out.push({ id: 'go:labels', group: 'Actions', label: 'Manage labels', keywords: 'labels tags create rename colour color delete', run: () => goto('/labels') });
 		// Field actions on the selected item: status, every single-select field, assignees, parent.
 		const sel = ui.selectedId ? board.byId.get(ui.selectedId) : null;
 		if (sel && !ui.readOnly) {
@@ -546,7 +572,7 @@
 				{#if offline}<span class="offline" role="status">Board server unreachable, retrying ·</span>{/if}
 				{#if board.data.fetchedAt}Updated {ago(board.data.fetchedAt, now)}{/if}
 			</span>
-			<button class="btn ghost small" onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+			<button class="btn ghost small" onclick={refreshNow} disabled={refreshing} title="Reload issues, labels and fields from GitLab">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
 			<button class="btn ghost small" onclick={cycleTheme} title="Theme: {theme}" aria-label="Theme: {theme}">
 				{theme === 'auto' ? 'Auto' : theme === 'dark' ? 'Dark' : 'Light'}
 			</button>
@@ -575,7 +601,7 @@
 					{#if board.data.problem.status}<code>HTTP {board.data.problem.status}</code>{/if}
 					{board.data.problem.message}
 				</p>
-				<button class="btn" onclick={refresh}>Try again</button>
+				<button class="btn" onclick={refreshNow}>Try again</button>
 			</section>
 		{/if}
 
