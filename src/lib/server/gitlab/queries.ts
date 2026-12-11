@@ -395,23 +395,58 @@ query BoardComments($id: WorkItemID!, $first: Int!) {
   }
 }`;
 
-/** How many activity entries (newest) the status history reads per item. */
+/** How many activity entries the status history reads per request (GitLab's page size cap is 100). */
 export const STATUS_HISTORY_MAX = 100;
+/** Oldest-first fallback only: at most this many pages before giving up (no marks rather than a guess). */
+export const STATUS_HISTORY_PAGES = 10;
 
 /**
  * One item's activity (system notes), to find when it entered an In progress status. GitLab adds a
- * system note on each status change ("set status to **In progress**"); see src/lib/server/gitlab/progress.ts.
- * The newest entries: `last`, so a long-lived issue's latest change is always in range.
- * VERIFY(phase0): WorkItemWidgetNotes.discussions(last:, filter: ONLY_ACTIVITY) and the note wording on 18.x.
+ * system note on each status change ("set status to **In progress**", SystemNotes::IssuablesService
+ * #change_work_item_status); see src/lib/server/gitlab/progress.ts.
+ *
+ * WorkItemWidgetNotes.discussions is forward-only: it takes `first` and `after`, never `last` or
+ * `before` (ForwardOnlyExternallyPaginatedArrayExtension). So the newest entries come from
+ * `sort: CREATED_DESC` (GitLab 18.4+), and a long-lived issue's latest change is always on page one.
  */
 export const STATUS_HISTORY_QUERY = /* GraphQL */ `
-query BoardStatusHistory($id: WorkItemID!, $last: Int!) {
+query BoardStatusHistory($id: WorkItemID!, $first: Int!) {
   workItem(id: $id) {
     id
     widgets {
       type
       ... on WorkItemWidgetNotes {
-        discussions(last: $last, filter: ONLY_ACTIVITY) {
+        discussions(first: $first, sort: CREATED_DESC, filter: ONLY_ACTIVITY) {
+          nodes {
+            id
+            notes {
+              nodes {
+                id
+                body
+                createdAt
+                system
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+/**
+ * The same, for GitLab before 18.4 (no `sort` argument): oldest first, page by page with `after`,
+ * up to STATUS_HISTORY_PAGES pages.
+ */
+export const STATUS_HISTORY_ASC_QUERY = /* GraphQL */ `
+query BoardStatusHistoryAsc($id: WorkItemID!, $first: Int!, $after: String) {
+  workItem(id: $id) {
+    id
+    widgets {
+      type
+      ... on WorkItemWidgetNotes {
+        discussions(first: $first, after: $after, filter: ONLY_ACTIVITY) {
+          pageInfo { hasNextPage endCursor }
           nodes {
             id
             notes {

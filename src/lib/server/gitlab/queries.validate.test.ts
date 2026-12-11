@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildSchema, parse, validate } from 'graphql';
-import { ALL_CAPABILITIES, COMMENTS_QUERY, STATUS_HISTORY_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
+import { ALL_CAPABILITIES, COMMENTS_QUERY, STATUS_HISTORY_ASC_QUERY, STATUS_HISTORY_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
 
 const SDL = /* GraphQL */ `
 	scalar Time
@@ -23,6 +23,7 @@ const SDL = /* GraphQL */ `
 	enum WorkItemState { OPEN CLOSED }
 	enum WorkItemWidgetType { DESCRIPTION ASSIGNEES LABELS MILESTONE ITERATION WEIGHT START_AND_DUE_DATE HIERARCHY STATUS CUSTOM_FIELDS NOTES }
 	enum NotesFilterType { ALL_NOTES ONLY_COMMENTS ONLY_ACTIVITY }
+	enum WorkItemDiscussionsSort { CREATED_ASC CREATED_DESC }
 	scalar WorkItemID
 	scalar NoteableID
 	scalar DiscussionID
@@ -48,7 +49,7 @@ const SDL = /* GraphQL */ `
 	type NoteConnection { nodes: [Note] }
 	type Discussion { id: DiscussionID! notes: NoteConnection! }
 	type DiscussionConnection { pageInfo: PageInfo! nodes: [Discussion] }
-	type WorkItemWidgetNotes implements WorkItemWidget { type: WorkItemWidgetType discussions(first: Int, last: Int, filter: NotesFilterType): DiscussionConnection }
+	type WorkItemWidgetNotes implements WorkItemWidget { type: WorkItemWidgetType discussions(first: Int, after: String, filter: NotesFilterType, sort: WorkItemDiscussionsSort): DiscussionConnection }
 
 	type WorkItemType { id: ID! name: String! }
 	type Namespace { id: ID! fullPath: ID! name: String! }
@@ -134,8 +135,14 @@ describe('work item fragment against a GitLab-shaped schema', () => {
 describe('comments query and mutation against a GitLab-shaped schema', () => {
 	// workItem(id:) is ID! in this subset; GitLab's is WorkItemID!. Swap for validation only.
 	const commentsSchema = buildSchema(SDL.replace('workItem(id: ID!)', 'workItem(id: WorkItemID!)'));
-	it('the status history query is valid', () => {
+	it('the status history queries are valid', () => {
 		expect(validate(commentsSchema, parse(STATUS_HISTORY_QUERY)).map((e) => e.message)).toEqual([]);
+		expect(validate(commentsSchema, parse(STATUS_HISTORY_ASC_QUERY)).map((e) => e.message)).toEqual([]);
+	});
+	it('discussions is forward-only, as on GitLab: `last` is rejected', () => {
+		// The first status history query used discussions(last:), which GitLab rejects; every item's history failed
+		const old = STATUS_HISTORY_QUERY.replace('$first: Int!', '$last: Int!').replace('first: $first, sort: CREATED_DESC', 'last: $last');
+		expect(validate(commentsSchema, parse(old)).map((e) => e.message).join('\n')).toMatch(/Unknown argument "last"/);
 	});
 
 	it('the comments query is valid', () => {

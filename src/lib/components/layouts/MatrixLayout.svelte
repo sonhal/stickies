@@ -100,7 +100,7 @@
 
 	// ---- How long notes have been In progress (tally marks) -----------------------------------------
 	// Read from each item's GitLab activity by /api/items/progress, once per item and status: a status
-	// change asks again. Items the server leaves out (not In progress there yet) are asked again later.
+	// change asks again. Until the answer comes the note shows a placeholder where the marks go.
 	let progress = $state<Record<string, { statusId: string; since: string | null }>>({});
 	const doing = $derived(
 		boardItems.flatMap((i) => {
@@ -108,11 +108,19 @@
 			return st?.category === 'inProgress' ? [{ id: i.id, statusId: st.id }] : [];
 		})
 	);
+	/** Items whose last ask failed (network, server error): no marks and no placeholder, until their status changes */
+	let failed = $state<Record<string, string>>({});
 	$effect(() => {
 		if (!grid) return;
-		const ask = doing.filter((i) => progress[i.id]?.statusId !== i.statusId).slice(0, 80);
+		const ask = doing.filter((i) => progress[i.id]?.statusId !== i.statusId && failed[i.id] !== i.statusId).slice(0, 80);
 		if (!ask.length) return;
 		const ctl = new AbortController();
+		const fail = () => {
+			if (ctl.signal.aborted) return;
+			const next = { ...untrack(() => failed) };
+			for (const i of ask) next[i.id] = i.statusId;
+			failed = next;
+		};
 		fetch(`/api/items/progress?ids=${ask.map((i) => encodeURIComponent(i.id)).join(',')}`, {
 			headers: { accept: 'application/json' },
 			cache: 'no-store',
@@ -120,17 +128,22 @@
 		})
 			.then((r) => r.json())
 			.then((body: { ok?: boolean; since?: Record<string, string | null> } | null) => {
-				if (!body?.ok || !body.since) return;
+				if (!body?.ok || !body.since) return fail();
+				// Left out by the server (not In progress there yet, e.g. just moved): no marks, as for a fresh start
 				const next = { ...untrack(() => progress) };
-				for (const i of ask) if (i.id in body.since) next[i.id] = { statusId: i.statusId, since: body.since[i.id] };
+				for (const i of ask) next[i.id] = { statusId: i.statusId, since: body.since[i.id] ?? null };
 				progress = next;
 			})
-			.catch(() => {});
+			.catch(fail);
 		return () => ctl.abort();
 	});
-	const inProgressSince = (i: WorkItem) => {
+	/** ISO date, null for no marks, or undefined while the answer is on its way (the note shows a placeholder) */
+	const inProgressSince = (i: WorkItem): string | null | undefined => {
+		const st = statusOf(i);
+		if (st?.category !== 'inProgress') return null;
 		const p = progress[i.id];
-		return p && p.statusId === statusOf(i)?.id ? p.since : null;
+		if (p && p.statusId === st.id) return p.since;
+		return failed[i.id] === st.id ? null : undefined;
 	};
 
 	function passesFocus(i: WorkItem) {

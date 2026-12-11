@@ -44,8 +44,8 @@
 		oncreate?: (to: Target, title: string, projectId: string) => Promise<WorkItem | null>;
 		projects?: ProjectRef[];
 		defaultProjectId?: string;
-		/** Since when an item has been In progress (ISO), for its tally marks; null for none */
-		inProgressSince?: (item: WorkItem) => string | null;
+		/** Since when an item has been In progress (ISO), for its tally marks; null for none, undefined while loading */
+		inProgressSince?: (item: WorkItem) => string | null | undefined;
 	}
 
 	let {
@@ -174,7 +174,7 @@
 	{@const since = inProgressSince(item)}
 	<span class="title">{item.title}</span>
 	<span class="foot">
-		{#if since}<Tally {since} {now} />{/if}
+		{#if since}<Tally {since} {now} />{:else if since === undefined}<span class="tally-loading" title="Reading how long this has been In progress…" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
 		<span class="status" class:none={!status}>
 			<span class="dot" style:background={status?.color ?? 'transparent'} aria-hidden="true"></span>
 			<span class="status-label">{status?.label ?? 'No status'}</span>
@@ -571,6 +571,33 @@
 		line-clamp: 4;
 		overflow: hidden;
 	}
+	/* Placeholder for the tally marks while /api/items/progress answers: three faint, pulsing strokes */
+	.tally-loading {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 2.5px;
+		height: 17px;
+		padding: 0 2px;
+	}
+	.tally-loading i {
+		width: 2.2px;
+		height: 13px;
+		border-radius: 2px;
+		background: var(--border);
+		animation: tally-pulse 1.2s ease-in-out infinite;
+	}
+	.tally-loading i:nth-child(2) {
+		animation-delay: 0.15s;
+	}
+	.tally-loading i:nth-child(3) {
+		animation-delay: 0.3s;
+	}
+	@keyframes tally-pulse {
+		50% {
+			opacity: 0.35;
+		}
+	}
 	.foot {
 		margin-top: auto;
 		display: flex;
@@ -670,7 +697,8 @@
 		.band-label {
 			transition: none;
 		}
-		.note.landed {
+		.note.landed,
+		.tally-loading i {
 			animation: none;
 		}
 		.note.ghost {
