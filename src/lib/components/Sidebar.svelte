@@ -6,7 +6,8 @@
 	import { getViews } from '$lib/client/views-context';
 	import { getTools } from '$lib/client/tools-context';
 	import { toolType } from '$lib/prioritization/tools';
-	import { closedKind } from '$lib/fields/registry';
+	import { closedKind, personAvatar } from '$lib/fields/registry';
+	import Avatar from './ui/Avatar.svelte';
 	import { slotVar } from '$lib/colors';
 	import { epicSlug, isEpic } from '$lib/query/epics';
 	import { settings } from '$lib/views.config';
@@ -157,6 +158,7 @@
 
 	<div class="foot">
 		{#if viewer?.kind === 'user'}
+			{#if board.reg.currentUserId}<Avatar id={board.reg.currentUserId} name={viewer.name} src={personAvatar(board.reg, board.reg.currentUserId)} size={20} />{/if}
 			<span class="who" title="@{viewer.username}">{viewer.name}</span>
 			<!-- Plain form POST: works without JS and is covered by SvelteKit's CSRF origin check. -->
 			<form method="POST" action="/auth/logout"><button class="btn ghost small">Sign out</button></form>

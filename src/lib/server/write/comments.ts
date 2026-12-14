@@ -25,6 +25,7 @@ import { credentialFor, GitLabError, graphql } from '../gitlab/client';
 import { loadBoard } from '../gitlab/load';
 import { friendlyMutationError, PERMISSION } from '../gitlab/mutations';
 import { COMMENT_THREADS_MAX, COMMENTS_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation } from '../gitlab/queries';
+import { safeUrl } from '../gitlab/normalize';
 import { neutralizeQuickActions, type WriteError } from './validate';
 
 const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
@@ -41,7 +42,7 @@ interface RawNote {
 	lastEditedAt?: string | null;
 	system?: boolean | null;
 	internal?: boolean | null;
-	author?: { id?: string | null; username?: string | null; name?: string | null } | null;
+	author?: { id?: string | null; username?: string | null; name?: string | null; avatarUrl?: string | null } | null;
 	userPermissions?: { adminNote?: boolean | null } | null;
 	discussion?: { id?: string | null } | null;
 }
@@ -67,7 +68,12 @@ export function normalizeNote(n: RawNote | null | undefined): Comment | null {
 	const a = n.author;
 	const author =
 		a && typeof a.id === 'string' && USER_ID.test(a.id)
-			? { id: a.id, name: str(a.name, 200) || str(a.username, 100) || 'Unknown', username: str(a.username, 100) }
+			? {
+					id: a.id,
+					name: str(a.name, 200) || str(a.username, 100) || 'Unknown',
+					username: str(a.username, 100),
+					avatarUrl: safeUrl(a.avatarUrl)
+				}
 			: null;
 	const createdAt = time(n.createdAt) ?? '';
 	const edited = time(n.lastEditedAt);

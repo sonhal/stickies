@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
-	import { personName } from '$lib/fields/registry';
+	import { personAvatar, personName } from '$lib/fields/registry';
 	import { cellKey, groupByCell, weeksSince, type CanvasGrid } from '$lib/query/canvas';
 	import type { Placed, ResolvedAxis } from '$lib/query/matrix';
 	import type { QuadrantKey } from '$lib/query/types';
@@ -99,7 +99,7 @@
 	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
 	const assignees = (item: WorkItem) => {
 		const v = item.values['native:assignees'];
-		return v?.kind === 'people' ? v.ids.map((id) => ({ id, name: personName(board.reg, id) })) : [];
+		return v?.kind === 'people' ? v.ids.map((id) => ({ id, name: personName(board.reg, id), avatarUrl: personAvatar(board.reg, id) })) : [];
 	};
 
 	// ---- Dragging (see $lib/client/noteDrag.svelte.ts) -------------------------------------------
@@ -181,7 +181,7 @@
 		</span>
 		{#if people.length}
 			<span class="people">
-				{#each people.slice(0, 2) as p (p.id)}<Avatar id={p.id} name={p.name} size={20} />{/each}
+				{#each people.slice(0, 2) as p (p.id)}<Avatar id={p.id} name={p.name} src={p.avatarUrl} size={20} />{/each}
 			</span>
 		{/if}
 	</span>

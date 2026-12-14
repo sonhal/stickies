@@ -116,6 +116,26 @@ describe('normalizeSchema', () => {
 		expect(reg.currentUserId).toBe('gid://gitlab/User/101');
 	});
 
+	it('keeps http(s) profile pictures and drops anything else', () => {
+		const user = (n: number, avatarUrl: string | null) => ({ user: { id: `gid://gitlab/User/${n}`, username: `u${n}`, name: `U ${n}`, avatarUrl } });
+		const r = normalizeSchema(
+			{
+				currentUser: { id: 'gid://gitlab/User/1', username: 'u1', name: 'U 1', avatarUrl: 'https://gitlab.example.com/uploads/-/system/user/avatar/1/a.png' },
+				group: {
+					groupMembers: {
+						nodes: [user(2, 'https://secure.gravatar.com/avatar/abc?s=80&d=identicon'), user(3, 'javascript:alert(1)'), user(4, null)]
+					}
+				}
+			} as RawSchema,
+			{ iterations: false }
+		);
+		const avatar = (n: number) => r.people.find((p) => p.id === `gid://gitlab/User/${n}`)?.avatarUrl;
+		expect(avatar(1)).toBe('https://gitlab.example.com/uploads/-/system/user/avatar/1/a.png');
+		expect(avatar(2)).toBe('https://secure.gravatar.com/avatar/abc?s=80&d=identicon');
+		expect(avatar(3)).toBeNull();
+		expect(avatar(4)).toBeNull();
+	});
+
 	it('survives an empty response', () => {
 		const r = normalizeSchema({}, { iterations: false });
 		expect(r.warnings.length).toBe(1);

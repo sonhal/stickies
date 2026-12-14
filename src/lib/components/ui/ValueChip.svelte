@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
-	import { optionById, personName } from '$lib/fields/registry';
+	import { optionById, personAvatar, personName } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import Avatar from './Avatar.svelte';
 	import StatusIcon from './StatusIcon.svelte';
@@ -18,7 +18,7 @@
 {#if v && text}
 	{#if field.kind === 'people' && v.kind === 'people'}
 		<span class="people" title="{field.name}: {text}">
-			{#each v.ids.slice(0, 3) as id (id)}<Avatar {id} name={personName(board.reg, id)} size={18} />{/each}
+			{#each v.ids.slice(0, 3) as id (id)}<Avatar {id} name={personName(board.reg, id)} src={personAvatar(board.reg, id)} size={18} />{/each}
 		</span>
 	{:else if field.kind === 'status' && v.kind === 'option'}
 		{@const s = optionById(field, v.id)}

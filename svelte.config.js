@@ -29,8 +29,9 @@ const config = {
 		adapter: adapter(),
 		// Read in the app via `version` from $app/environment
 		version: { name: boardVersion() },
-		// The page never loads anything from another origin: GitLab is only
-		// called from the server, and avatars are rendered as initials.
+		// The page loads nothing from another origin except profile pictures: GitLab is only
+		// called from the server. img-src gets GitLab's origin and Gravatar added at run time
+		// (GITLAB_URL isn't known at build time), in src/hooks.server.ts.
 		csp: {
 			mode: 'auto',
 			directives: {

@@ -53,7 +53,7 @@ const SDL = /* GraphQL */ `
 
 	type WorkItemType { id: ID! name: String! }
 	type Namespace { id: ID! fullPath: ID! name: String! }
-	type UserCore { id: ID! username: String! name: String! }
+	type UserCore { id: ID! username: String! name: String! avatarUrl: String }
 	type UserCoreConnection { nodes: [UserCore] }
 	type Label { id: ID! title: String! color: String! }
 	type LabelConnection { nodes: [Label] }

@@ -488,8 +488,12 @@ If something differs, fix it in those three files and refresh the fixtures in
   the issue page, the prioritization panel and epic pages. Until the browser has rendered the Markdown (server
   render, hydration) the plain text shows. Every other GitLab value (titles, custom field text, labels) is
   rendered as text. Colors from GitLab are only used if they're plain hex.
-- **Strict CSP** in `svelte.config.js`: same-origin scripts (with nonces), styles and images; no frames. All
-  libraries are bundled; nothing loads from a CDN.
+- **Strict CSP** in `svelte.config.js`: same-origin scripts (with nonces) and styles; no frames. All
+  libraries are bundled; nothing loads from a CDN. Images are same-origin too, except **profile pictures**:
+  avatars show the `avatarUrl` GitLab reports for each person, so `img-src` also allows `GITLAB_URL`'s origin
+  and Gravatar (`secure.gravatar.com`, `www.gravatar.com`), added at run time in `src/hooks.server.ts`. The
+  browser loads those pictures straight from GitLab/Gravatar (with no referrer). Only http(s) URLs are kept;
+  people without one, or whose picture doesn't load (e.g. object storage on another host), get initials.
 - **Validated views** from every source (config, localStorage, URL, import) with a valibot schema and limits
   (depth, rule count, string lengths); a fuzz test throws random JSON at the parser and the query engine.
 - **On errors** the board keeps the last good data for network/5xx errors, and drops it on 401/403.
