@@ -45,7 +45,8 @@ export class BoardState {
 	fieldsByKey: Map<FieldKey, FieldDef> = $derived(new Map(this.reg.fields.map((f) => [f.key, f])));
 	colors: EpicColors = $derived(
 		new EpicColors(this.items, settings.epicColors, (id) => {
-			const f = this.fieldsByKey.get('native:parent');
+			// Only parents the server knows as epics (loaded or not): see native:epic's options
+			const f = this.fieldsByKey.get('native:epic');
 			return f ? (optionById(f, id)?.label ?? null) : null;
 		})
 	);

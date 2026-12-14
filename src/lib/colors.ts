@@ -72,24 +72,31 @@ export interface EpicInfo {
 	url: string | null;
 }
 
+const isEpic = (i: WorkItem) => i.type.toLowerCase() === 'epic';
+
 /**
- * Top-most known ancestor of an item, or null if it has no parent.
- * If the parent isn't in the data (closed long ago, or not visible), the parent id itself is used,
- * titled from `parentLabel` when the registry knows it.
+ * Top-most epic above an item, or null if there is none. Only items of type Epic count: an issue
+ * that is merely the parent of a task is not an epic, so a task under an epic-less issue has no epic.
+ * If the chain leaves the data (a parent closed long ago, or not visible), that parent counts only
+ * when `epicLabel` knows it as an epic (it returns null for anything else), and the walk stops there.
  */
 export function epicOf(
 	item: WorkItem,
 	byId: Map<string, WorkItem>,
-	parentLabel: (id: string) => string | null = () => null
+	epicLabel: (id: string) => string | null = () => null
 ): EpicInfo | null {
-	if (!item.parentId) return null;
+	let found: EpicInfo | null = null;
 	let cur = item;
 	for (let depth = 0; depth < 8 && cur.parentId; depth++) {
 		const p = byId.get(cur.parentId);
-		if (!p) return { id: cur.parentId, title: parentLabel(cur.parentId) ?? 'Parent not on the board', url: null };
+		if (!p) {
+			const label = epicLabel(cur.parentId);
+			return label !== null ? { id: cur.parentId, title: label, url: null } : found;
+		}
+		if (isEpic(p)) found = { id: p.id, title: p.title, url: p.url };
 		cur = p;
 	}
-	return { id: cur.id, title: cur.title, url: cur.url };
+	return found;
 }
 
 export class EpicColors {
@@ -100,7 +107,7 @@ export class EpicColors {
 	constructor(
 		items: WorkItem[],
 		pinned: Record<number, number> = {},
-		private parentLabel: (id: string) => string | null = () => null
+		private epicLabel: (id: string) => string | null = () => null
 	) {
 		this.byId = new Map(items.map((i) => [i.id, i]));
 		const roots = items.map((i) => this.epic(i)).filter((e): e is EpicInfo => !!e);
@@ -111,7 +118,7 @@ export class EpicColors {
 	}
 
 	epic(item: WorkItem): EpicInfo | null {
-		if (!this.cache.has(item.id)) this.cache.set(item.id, epicOf(item, this.byId, this.parentLabel));
+		if (!this.cache.has(item.id)) this.cache.set(item.id, epicOf(item, this.byId, this.epicLabel));
 		return this.cache.get(item.id)!;
 	}
 
