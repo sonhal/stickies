@@ -13,15 +13,14 @@
  *
  * The side panel is deliberately not in the URL: it's a quick look. Links go to the full page.
  */
+import { gidTail } from '$lib/fields/registry';
 import type { WorkItem } from '$lib/fields/types';
 import { CYCLE_PARAM } from './autoCycle';
 
 export const SIDEBAR_PARAM = 'sidebar';
 
 /** The short id used in links: the number after the last `/` of the global id. */
-export function itemParam(id: string): string {
-	return id.slice(id.lastIndexOf('/') + 1);
-}
+export const itemParam = gidTail;
 
 /** Path of an item's full page. */
 export function issuePath(id: string): string {

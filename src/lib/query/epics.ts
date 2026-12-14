@@ -1,8 +1,8 @@
 /** Epic progress and lists. Pure. */
-import { PARENT_NOT_LOADED, appliesTo, closedKind, optionById, personName, statusOption, valueIds } from '$lib/fields/registry';
+import { PARENT_NOT_LOADED, appliesTo, closedKind, gidTail, isEpic, optionById, personName, statusOption, valueIds } from '$lib/fields/registry';
 import type { FieldDef, FieldKey, FieldRegistry, OptionDef, WorkItem } from '$lib/fields/types';
 
-export const isEpic = (i: WorkItem) => i.type.toLowerCase() === 'epic';
+export { isEpic };
 
 export interface Progress {
 	closed: number;
@@ -25,7 +25,7 @@ export function epicProgress(epic: WorkItem, items: WorkItem[], reg: FieldRegist
 export const pct = (p: Progress) => (p.total ? Math.round((p.closed / p.total) * 100) : 0);
 
 /** The numeric id used in /epics/<id> URLs */
-export const epicSlug = (id: string) => id.slice(id.lastIndexOf('/') + 1);
+export const epicSlug = gidTail;
 
 // ---- The epics list: rows, filter, sort, group, and its state in the URL ----------------------
 

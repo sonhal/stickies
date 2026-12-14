@@ -7,7 +7,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { applyWrite, currentWriteValue, type WriteField, type WriteValue } from '$lib/fields/apply';
 import { EpicColors, slotVar } from '$lib/colors';
 import { withEpics } from '$lib/fields/epic';
-import { canParent, formatValue, optionById, resolveField, statusOption } from '$lib/fields/registry';
+import { canParent, formatValue, isEpic, itemNoun, optionById, resolveField, statusOption } from '$lib/fields/registry';
 import type { BoardData, FieldDef, FieldKey, FieldRegistry, OptionDef, WorkItem } from '$lib/fields/types';
 import type { Comment, CommentThread } from '$lib/comments';
 import type { RankContext } from '$lib/query/rank';
@@ -292,7 +292,7 @@ export class BoardState {
 	}): Promise<WorkItem | null> {
 		const r = await api<{ item: WorkItem }>('/api/items/create', 'POST', input);
 		if (!r.ok || !r.body.item) {
-			const what = input.type?.toLowerCase() === 'epic' ? 'epic' : 'issue';
+			const what = itemNoun(input.type);
 			this.notify(r.ok ? `Couldn't create the ${what}` : failText(r, `Couldn't create the ${what}`), 'error');
 			return null;
 		}
@@ -419,7 +419,7 @@ export class BoardState {
 	parentPicks(childType: string, keep?: string | null, projectId?: string | null): ParentPick[] {
 		return this.parentChoices(childType, keep, projectId).map((o) => {
 			const i = this.byId.get(o.id);
-			const epic = !!i && i.type.toLowerCase() === 'epic';
+			const epic = !!i && isEpic(i);
 			return { id: o.id, label: o.label, hint: o.hint, ...(epic && { badge: i.type, color: slotVar(this.colors.slotFor(i)) }) };
 		});
 	}

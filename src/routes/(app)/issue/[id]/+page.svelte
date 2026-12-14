@@ -5,7 +5,7 @@
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
 	import { findItemByParam, issueUrl, itemParam } from '$lib/client/urlState';
-	import { closedKind } from '$lib/fields/registry';
+	import { closedKind, isEpic as epicItem, shortRef } from '$lib/fields/registry';
 	import { slotVar } from '$lib/colors';
 	import ItemPanel from '$lib/components/ItemPanel.svelte';
 	import Popover from '$lib/components/ui/Popover.svelte';
@@ -20,7 +20,7 @@
 	const ui = getUi();
 
 	const item = $derived(findItemByParam(board.items, page.params.id));
-	const isEpic = $derived(item?.type.toLowerCase() === 'epic');
+	const isEpic = $derived(!!item && epicItem(item));
 	const project = $derived(item?.projectId ? (board.reg.projects.find((p) => p.id === item.projectId) ?? null) : null);
 	const closed = $derived(item ? closedKind(board.reg, item) : null);
 
@@ -91,7 +91,7 @@
 </script>
 
 <svelte:head>
-	<title>{item ? `${item.ref.replace(/^.*\//, '')} ${item.title}` : 'Issue not found'} · Board</title>
+	<title>{item ? `${shortRef(item.ref)} ${item.title}` : 'Issue not found'} · Board</title>
 </svelte:head>
 
 {#snippet bar(i: WorkItem)}
@@ -104,7 +104,7 @@
 			<a href="/project/{project.fullPath}">{project.name}</a>
 		{/if}
 		<span aria-hidden="true">›</span>
-		<span class="ref">{i.ref.replace(/^.*\//, '')}</span>
+		<span class="ref">{shortRef(i.ref)}</span>
 	</nav>
 	{#if closed}<span class="chip closed">{closed === 'done' ? 'Completed' : 'Canceled'}</span>{/if}
 	<Popover label="{i.type} actions" triggerClass="btn ghost small" triggerTitle="More actions" width="220px">

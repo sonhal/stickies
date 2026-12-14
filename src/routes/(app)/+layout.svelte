@@ -19,7 +19,7 @@
 	import { STATUS_PARAM, statusParamValue } from '$lib/client/statusParam';
 	import type { Command } from '$lib/client/commands';
 	import type { NavDir } from '$lib/client/boardNav';
-	import { appliesTo, closedKind } from '$lib/fields/registry';
+	import { appliesTo, closedKind, gidTail, isEpic, isEpicType, itemNoun, shortRef } from '$lib/fields/registry';
 	import type { BoardData, FieldKey, WorkItem } from '$lib/fields/types';
 	import type { LayoutProps } from './$types';
 
@@ -449,7 +449,7 @@
 		ui.deleteRequest = null;
 	}
 
-	const hasEpicType = $derived(board.reg.types.some((t) => t.name.toLowerCase() === 'epic'));
+	const hasEpicType = $derived(board.reg.types.some((t) => isEpicType(t.name)));
 
 	// Not for the item whose full page is showing: the page already is its panel.
 	const showPanel = $derived(!!selected && ui.panelOpen && selected.id !== ui.pageItemId);
@@ -498,7 +498,7 @@
 	});
 
 	// ---- Command palette ----------------------------------------------------------------------------
-	const epicPath = (id: string) => `/epics/${encodeURIComponent(id.slice(id.lastIndexOf('/') + 1))}`;
+	const epicPath = (id: string) => `/epics/${encodeURIComponent(gidTail(id))}`;
 	const commands = $derived.by((): Command[] => {
 		if (!ui.paletteOpen) return [];
 		const out: Command[] = [];
@@ -519,7 +519,7 @@
 		// Field actions on the selected item: status, every single-select field, assignees, parent.
 		const sel = ui.selectedId ? board.byId.get(ui.selectedId) : null;
 		if (sel && !ui.readOnly) {
-			const short = sel.ref.replace(/^.*\//, '');
+			const short = shortRef(sel.ref);
 			for (const f of board.reg.fields) {
 				if (!f.editable || !appliesTo(f, sel.type)) continue;
 				if (f.kind === 'status' || (f.kind === 'singleSelect' && f.options?.length)) {
@@ -540,7 +540,7 @@
 				out.push({
 					id: 'delete',
 					group: `Selected: ${short}`,
-					label: `Delete ${sel.type.toLowerCase() === 'epic' ? 'epic' : 'issue'}…`,
+					label: `Delete ${itemNoun(sel.type)}…`,
 					hint: isMac ? '⌘ ⌫' : 'Ctrl Backspace',
 					keywords: 'delete remove destroy trash',
 					run: () => askDelete(sel)
@@ -553,10 +553,10 @@
 			out.push({ id: `tool:${t.id}`, group: 'Prioritization', label: t.name, hint: toolType(t).name, keywords: t.description, run: () => goto(`/p/${t.id}`) });
 		for (const p of board.reg.projects)
 			out.push({ id: `project:${p.id}`, group: 'Projects', label: p.name, hint: p.fullPath, run: () => goto(`/project/${p.fullPath}`) });
-		for (const e of board.items.filter((i) => i.type.toLowerCase() === 'epic'))
+		for (const e of board.items.filter(isEpic))
 			out.push({ id: `epic:${e.id}`, group: 'Epics', label: e.title, hint: e.ref, run: () => goto(epicPath(e.id)) });
 		for (const i of board.items) {
-			if (i.type.toLowerCase() === 'epic') continue;
+			if (isEpic(i)) continue;
 			out.push({
 				id: `item:${i.id}`,
 				group: 'Issues',

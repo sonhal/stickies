@@ -8,7 +8,7 @@
  * The two mutations it can produce are in src/lib/server/gitlab/queries.ts. Pure; unit-tested.
  */
 import * as v from 'valibot';
-import { appliesTo, optionById } from '$lib/fields/registry';
+import { appliesTo, isEpicType, optionById } from '$lib/fields/registry';
 import { scopedConflict, type WriteValue } from '$lib/fields/apply';
 import type { FieldDef, FieldKey, FieldRegistry, WorkItem } from '$lib/fields/types';
 import { mergeWidgets, widgetInput as W } from '../gitlab/mutations';
@@ -242,7 +242,7 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 	const typeName = c.type ?? 'Issue';
 	const type = reg.types.find((x) => x.name.toLowerCase() === typeName.toLowerCase());
 	if (!type) return fail(`Unknown work item type "${typeName}"`);
-	const isEpic = type.name.toLowerCase() === 'epic';
+	const isEpic = isEpicType(type.name);
 	const byId = new Map(items.map((i) => [i.id, i]));
 
 	let namespacePath: string;
@@ -251,7 +251,7 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 		if (!groupPath) return fail('The group is not known yet. Reload the board and try again.');
 		namespacePath = groupPath;
 		// GitLab only lets an epic sit under another epic.
-		if (c.parentId && byId.get(c.parentId)?.type.toLowerCase() !== 'epic') return fail('The parent of an epic must be an epic on the board');
+		if (c.parentId && !isEpicType(byId.get(c.parentId)?.type ?? '')) return fail('The parent of an epic must be an epic on the board');
 	} else {
 		const project = reg.projects.find((p) => p.id === c.projectId);
 		if (!project) return fail('Pick one of the group’s projects');

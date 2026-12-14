@@ -26,7 +26,7 @@
 	import BucketBox from '$lib/components/BucketBox.svelte';
 	import { NoteDrag, type Bucket, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
 	import { prefillToWrite } from '$lib/query/edit';
-	import { appliesTo } from '$lib/fields/registry';
+	import { appliesTo, shortRef } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
 	import Legend from '$lib/components/Legend.svelte';
 	import IssueDetails from '$lib/components/IssueDetails.svelte';
@@ -209,7 +209,6 @@
 		});
 	}
 
-	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
 	const bandLabel = (axis: typeof x, id: string) => axis.bands?.find((b) => b.id === id)?.label ?? '';
 
 	/** A note dropped (or moved with Alt+arrows) into the cell `to`: write what changed to GitLab. */
@@ -523,7 +522,7 @@
 				bucket="parked"
 				name={parkedOpt?.label ?? matrix.parkedStatus}
 				items={parkedItems}
-				meta={(i) => `${shortRef(i)} · ${y.text(i)} ${y.title.toLowerCase()} · ${x.text(i)} ${x.title.toLowerCase()}`}
+				meta={(i) => `${shortRef(i.ref)} · ${y.text(i)} ${y.title.toLowerCase()} · ${x.text(i)} ${x.title.toLowerCase()}`}
 				help={{
 					idle: 'Drag a note here to park it; drag it back onto the board to pick it up again.',
 					over: 'Drop to park it',
@@ -544,7 +543,7 @@
 				name="Completed"
 				sub="last {matrix.completedDays} days"
 				items={completedItems}
-				meta={(i) => `${shortRef(i)} · ${completedAgo(i)}${board.status(i)?.label && board.status(i)?.label !== doneOpt?.label ? ` · ${board.status(i)?.label}` : ''}`}
+				meta={(i) => `${shortRef(i.ref)} · ${completedAgo(i)}${board.status(i)?.label && board.status(i)?.label !== doneOpt?.label ? ` · ${board.status(i)?.label}` : ''}`}
 				help={{
 					idle: 'Drag a finished note here to complete it; drag it back onto the board to reopen it.',
 					over: 'Drop to complete it',

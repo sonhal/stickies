@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
-	import { personAvatar, personName } from '$lib/fields/registry';
+	import { personAvatar, personName, shortRef } from '$lib/fields/registry';
 	import { cellKey, groupByCell, weeksSince, type CanvasGrid } from '$lib/query/canvas';
 	import type { Placed, ResolvedAxis } from '$lib/query/matrix';
 	import type { QuadrantKey } from '$lib/query/types';
@@ -97,7 +97,6 @@
 		return { key: reg?.key ?? null, top: !reg || r === reg.rows[0], left: !reg || c === reg.cols[0] };
 	}
 
-	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
 	const assignees = (item: WorkItem) => {
 		const v = item.values['native:assignees'];
 		return v?.kind === 'people' ? v.ids.map((id) => ({ id, name: personName(board.reg, id), avatarUrl: personAvatar(board.reg, id) })) : [];
@@ -264,7 +263,7 @@
 						data-item={p.item.id}
 						tabindex={isActive(p.item) ? 0 : -1}
 						title="{p.item.title}
-{shortRef(p.item)} · {x.title}: {x.text(p.item)} · {y.title}: {y.text(p.item)} · {status?.label ?? 'no status'}{inProgressText(p.item)
+{shortRef(p.item.ref)} · {x.title}: {x.text(p.item)} · {y.title}: {y.text(p.item)} · {status?.label ?? 'no status'}{inProgressText(p.item)
 							? ` · ${inProgressText(p.item)}`
 							: ''}"
 						aria-label="{p.item.title}. {y.title}: {y.text(p.item)}. {x.title}: {x.text(p.item)}. Status: {status?.label ?? 'none'}{inProgressText(p.item)

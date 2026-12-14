@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { getBoard } from '$lib/client/board.svelte';
-	import { appliesTo, closedKind } from '$lib/fields/registry';
+	import { appliesTo, closedKind, shortRef } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { slotVar } from '$lib/colors';
 	import StatusIcon from './ui/StatusIcon.svelte';
@@ -145,13 +145,13 @@
 				{#if hrefFor}
 					<a class="child" href={hrefFor(c.id)}>
 						<StatusIcon status={board.status(c)} size={12} />
-						<span class="cref">{c.ref.replace(/^.*\//, '')}</span>
+						<span class="cref">{shortRef(c.ref)}</span>
 						<span class="ctitle">{c.title}</span>
 					</a>
 				{:else}
 					<button type="button" class="child" onclick={() => onopen?.(c.id)}>
 						<StatusIcon status={board.status(c)} size={12} />
-						<span class="cref">{c.ref.replace(/^.*\//, '')}</span>
+						<span class="cref">{shortRef(c.ref)}</span>
 						<span class="ctitle">{c.title}</span>
 					</button>
 				{/if}
