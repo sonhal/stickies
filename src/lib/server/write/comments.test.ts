@@ -21,6 +21,7 @@ const items = [issue];
 const user: Session = { v: 1, kind: 'user', user: { id: 7, username: 'a', name: 'A' }, accessToken: 't', refreshToken: 'r', expiresAt: 0, issuedAt: 0 };
 const kiosk: Session = { v: 1, kind: 'kiosk', issuedAt: 0 };
 
+const GL = 'https://gitlab.example.com';
 const D1 = 'gid://gitlab/Discussion/abc123';
 const note = (id: number, extra: Record<string, unknown> = {}) => ({
 	id: `gid://gitlab/Note/${id}`,
@@ -73,7 +74,7 @@ describe('normalizeComments', () => {
 					null
 				],
 				true
-			).data
+			).data, GL
 		);
 		expect(threads.map((t) => t.id)).toEqual([D1, 'gid://gitlab/Discussion/bbb']);
 		expect(threads[0].comments.map((c) => c.body)).toEqual(['note 1', 'note 2']);
@@ -86,13 +87,19 @@ describe('normalizeComments', () => {
 		const { threads } = normalizeComments(
 			notesAnswer([
 				{ id: D1, notes: { nodes: [note(1, { author: author('https://gitlab.example.com/a.png') }), note(2, { author: author('data:image/png;base64,AAAA') })] } }
-			]).data
+			]).data, GL
 		);
 		expect(threads[0].comments.map((c) => c.author?.avatarUrl)).toEqual(['https://gitlab.example.com/a.png', null]);
 	});
 
+	it('resolves a relative profile picture path (as GraphQL sends uploaded avatars) against GitLab', () => {
+		const author = { id: 'gid://gitlab/User/7', username: 'kim', name: 'Kim', avatarUrl: '/uploads/-/system/user/avatar/7/avatar.png' };
+		const { threads } = normalizeComments(notesAnswer([{ id: D1, notes: { nodes: [note(1, { author })] } }]).data, GL);
+		expect(threads[0].comments[0].author?.avatarUrl).toBe('https://gitlab.example.com/uploads/-/system/user/avatar/7/avatar.png');
+	});
+
 	it('drops an author with a malformed id rather than trusting it', () => {
-		const { threads } = normalizeComments(notesAnswer([{ id: D1, notes: { nodes: [note(1, { author: { id: 'x', name: 'Mallory' } })] } }]).data);
+		const { threads } = normalizeComments(notesAnswer([{ id: D1, notes: { nodes: [note(1, { author: { id: 'x', name: 'Mallory' } })] } }]).data, GL);
 		expect(threads[0].comments[0].author).toBeNull();
 	});
 });
@@ -171,7 +178,7 @@ describe('editing and deleting comments', () => {
 
 	it('canEdit and editedAt come from GitLab', () => {
 		const { threads } = normalizeComments(
-			notesAnswer([{ id: D1, notes: { nodes: [note(1, { userPermissions: { adminNote: true }, lastEditedAt: '2026-11-05T10:00:00Z' }), note(2)] } }]).data
+			notesAnswer([{ id: D1, notes: { nodes: [note(1, { userPermissions: { adminNote: true }, lastEditedAt: '2026-11-05T10:00:00Z' }), note(2)] } }]).data, GL
 		);
 		expect(threads[0].comments.map((c) => [c.canEdit, c.editedAt])).toEqual([
 			[true, '2026-11-05T10:00:00Z'],

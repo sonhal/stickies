@@ -168,7 +168,7 @@ async function fetchSchema(cfg: ServerConfig, cred: Credential, c: Capabilities)
 	}
 	// Hidden fields (settings.hiddenFields, e.g. weight) are dropped here, so the browser never offers
 	// them and write validation, which checks against this registry, refuses them.
-	const reg = withoutFields(normalizeSchema(data, { iterations: c.iterations }), settings.hiddenFields);
+	const reg = withoutFields(normalizeSchema(data, { iterations: c.iterations, gitlabUrl: cfg.gitlabUrl }), settings.hiddenFields);
 	if (capped.length) reg.warnings.push(`Only the first ${SCHEMA_LIST_MAX} ${capped.join(', ')} were loaded from GitLab.`);
 	if (errors.length) reg.warnings.push('Some field information could not be loaded from GitLab (see the server log).');
 	if (!c.status) reg.warnings.push('This GitLab has no work item statuses; completed items are taken from the closed state.');
@@ -287,7 +287,7 @@ function buildItems(cfg: ServerConfig, reg: FieldRegistry, { raw, cut }: RawItem
 	const byId = new Map<string, WorkItem>();
 	for (const r of raw) {
 		if (!r?.id || byId.has(r.id)) continue;
-		const item = normalizeWorkItem(r, { projectPaths, seen });
+		const item = normalizeWorkItem(r, { projectPaths, gitlabUrl: cfg.gitlabUrl, seen });
 		if (item.state === 'closed' && Date.parse(item.closedAt ?? item.updatedAt) < cutoff) continue;
 		byId.set(item.id, item);
 	}
@@ -458,7 +458,7 @@ export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem |
 	const schema = schemaCache.get(key);
 	const projectPaths = new Set(schema?.registry.projects.map((p) => p.fullPath) ?? []);
 	const seen = entry?.seen ?? emptySeen();
-	const item = normalizeWorkItem(raw, { projectPaths, seen });
+	const item = normalizeWorkItem(raw, { projectPaths, gitlabUrl: serverConfig().gitlabUrl, seen });
 	if (entry) {
 		const i = entry.items.findIndex((x) => x.id === item.id);
 		if (i === -1) entry.items = [item, ...entry.items];

@@ -141,11 +141,14 @@ export interface RawSchema {
 
 // ---- Small helpers ------------------------------------------------------------------------------
 
-/** Only pass through http(s) links, so a weird value can never become a javascript: href. */
-export function safeUrl(value: string | undefined | null): string | null {
+/**
+ * Only pass through http(s) links, so a weird value can never become a javascript: href.
+ * With `base`, a relative value (e.g. "/uploads/…") is resolved against it first.
+ */
+export function safeUrl(value: string | undefined | null, base?: string): string | null {
 	if (!value) return null;
 	try {
-		const u = new URL(value);
+		const u = new URL(value, base);
 		return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
 	} catch {
 		return null;
@@ -155,6 +158,15 @@ export function safeUrl(value: string | undefined | null): string | null {
 /** Colors end up in style attributes: only accept plain hex. */
 export function safeColor(value: string | undefined | null): string | undefined {
 	return value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined;
+}
+
+/**
+ * A profile picture URL. GitLab's GraphQL API gives uploaded avatars as a path relative to the
+ * instance ("/uploads/-/system/user/avatar/1/avatar.png"), unlike REST, which gives a full URL;
+ * Gravatar links are already absolute. Either way, only http(s) comes out.
+ */
+export function avatarUrl(value: string | undefined | null, gitlabUrl: string): string | null {
+	return safeUrl(value, gitlabUrl);
 }
 
 /** "gid://gitlab/Issuables::CustomField/7" → "7" */
@@ -233,6 +245,8 @@ export function emptySeen(): Seen {
 export interface NormalizeContext {
 	/** Full paths of the group's projects, to tell a project namespace from a group one */
 	projectPaths: Set<string>;
+	/** The GitLab base URL, to resolve relative avatar paths against */
+	gitlabUrl: string;
 	seen?: Seen;
 }
 
@@ -257,7 +271,7 @@ export function normalizeWorkItem(raw: RawWorkItem, ctx: NormalizeContext): Work
 		if (typeof w.description === 'string') description = w.description;
 		if (w.assignees) {
 			const people = nodes(w.assignees);
-			for (const p of people) seen.people.set(p.id, pick(p));
+			for (const p of people) seen.people.set(p.id, pick(p, ctx.gitlabUrl));
 			values['native:assignees'] = { kind: 'people', ids: people.map((p) => p.id) };
 		}
 		if (w.labels) {
@@ -437,14 +451,14 @@ function native(
 	};
 }
 
-export function normalizeSchema(raw: RawSchema, opts: { iterations: boolean }): FieldRegistry {
+export function normalizeSchema(raw: RawSchema, opts: { iterations: boolean; gitlabUrl: string }): FieldRegistry {
 	const g = raw.group;
 	const warnings: string[] = [];
 	if (!g) warnings.push('The group was not found, or you cannot see it.');
 
 	const people = new Map<string, Person>();
-	for (const m of nodes(g?.groupMembers)) if (m.user) people.set(m.user.id, pick(m.user));
-	if (raw.currentUser) people.set(raw.currentUser.id, pick(raw.currentUser));
+	for (const m of nodes(g?.groupMembers)) if (m.user) people.set(m.user.id, pick(m.user, opts.gitlabUrl));
+	if (raw.currentUser) people.set(raw.currentUser.id, pick(raw.currentUser, opts.gitlabUrl));
 
 	const projects: ProjectRef[] = nodes(g?.projects)
 		.filter((p) => !p.archived)
@@ -558,7 +572,12 @@ export function customFieldDef(cf: RawCustomFieldDef): FieldDef {
 	};
 }
 
-const pick = (u: RawUser): Person => ({ id: u.id, name: u.name, username: u.username, avatarUrl: safeUrl(u.avatarUrl) });
+const pick = (u: RawUser, gitlabUrl: string): Person => ({
+	id: u.id,
+	name: u.name,
+	username: u.username,
+	avatarUrl: avatarUrl(u.avatarUrl, gitlabUrl)
+});
 
 /**
  * Add what the items know but the schema didn't list: statuses/labels/milestones only seen on
