@@ -77,6 +77,15 @@ export class UiState {
 	 */
 	nav: LayoutNav | null = null;
 
+	/**
+	 * A dialog, popover, palette or the shortcut sheet is up: it owns the keyboard, and kiosk
+	 * rotation and the matrix walk-through hold still.
+	 */
+	overlayOpen(): boolean {
+		if (this.paletteOpen || this.createOpen || this.shortcutsOpen || this.deleteRequest) return true;
+		return !!document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]');
+	}
+
 	open(id: string) {
 		this.selectedId = id;
 		this.panelOpen = true;
@@ -134,9 +143,12 @@ const KEY = Symbol('ui');
 export const setUi = (u: UiState) => setContext(KEY, u);
 export const getUi = () => getContext<UiState>(KEY);
 
-/** True when a key press should go to a text field, not to a shortcut. */
-export function isTyping(e: KeyboardEvent): boolean {
-	const el = e.target as HTMLElement | null;
-	if (!el) return false;
+/**
+ * True when a key press should go to a text field, not to a shortcut. Takes the key event, or an
+ * element (document.activeElement) to ask whether someone is typing right now.
+ */
+export function isTyping(at: KeyboardEvent | Element | null): boolean {
+	const el = (at instanceof Event ? at.target : at) as HTMLElement | null;
+	if (!el?.tagName) return false;
 	return ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable;
 }

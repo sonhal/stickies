@@ -199,9 +199,7 @@
 		const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 		for (const ev of events) window.addEventListener(ev, touched, { capture: true, passive: true });
 		const t = setInterval(() => {
-			const el = document.activeElement as HTMLElement | null;
-			const typing = !!el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable);
-			const busy = board.pending.size > 0 || !!ui.createOpen || !!ui.deleteRequest || ui.paletteOpen || typing;
+			const busy = board.pending.size > 0 || isTyping(document.activeElement) || ui.overlayOpen();
 			const next = rotationTarget({ path: page.url.pathname, pages: kioskPages, now: Date.now(), lastInput, lastMove, rotateMs, busy });
 			if (!next) return;
 			lastMove = Date.now();
@@ -269,9 +267,7 @@
 
 	/** A dialog, popover, palette or the shortcut sheet is up: it owns the keyboard. */
 	function overlayOpen(e: KeyboardEvent): boolean {
-		if (ui.paletteOpen || ui.createOpen || ui.shortcutsOpen || ui.deleteRequest) return true;
-		if ((e.target as HTMLElement | null)?.closest('[role="dialog"], dialog')) return true;
-		return !!document.querySelector('[role="dialog"], dialog[open]');
+		return !!(e.target as HTMLElement | null)?.closest?.('[role="dialog"], dialog') || ui.overlayOpen();
 	}
 
 	/**

@@ -32,7 +32,7 @@
 	import IssueDetails from '$lib/components/IssueDetails.svelte';
 	import IssueTable from '$lib/components/IssueTable.svelte';
 	import FieldEditor from '$lib/components/FieldEditor.svelte';
-	import { getUi } from '$lib/client/ui.svelte';
+	import { getUi, isTyping } from '$lib/client/ui.svelte';
 	import type { FieldKey } from '$lib/fields/types';
 	import { cycleSecondsOf, pauseAfterSelect, pauseAfterToggle, type CyclePause } from '$lib/client/autoCycle';
 
@@ -365,10 +365,7 @@
 
 	/** Someone is using the screen (typing, a picker or dialog, the full side panel): don't move. */
 	function cycleHeld(): boolean {
-		if (ui.paletteOpen || ui.createOpen || ui.shortcutsOpen || ui.deleteRequest || ui.panelOpen) return true;
-		const el = document.activeElement as HTMLElement | null;
-		if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable)) return true;
-		return !!document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]');
+		return ui.panelOpen || isTyping(document.activeElement) || ui.overlayOpen();
 	}
 
 	$effect(() => {
@@ -394,9 +391,7 @@
 
 	function onWindowKey(e: KeyboardEvent) {
 		if (!walkKeys) return;
-		const el = e.target as HTMLElement | null;
-		if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable)) return;
-		if (el?.closest('[role="dialog"]')) return;
+		if (isTyping(e) || (e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
 		if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.startsWith('Arrow')) {
 			if (nudge(e.key)) e.preventDefault();
 			return;
