@@ -13,6 +13,7 @@ import type { Comment, CommentThread } from '$lib/comments';
 import type { RankContext } from '$lib/query/rank';
 import type { ViewDefinition } from '$lib/query/types';
 import { settings } from '$lib/views.config';
+import { api, failText, UNREACHABLE } from './api';
 
 /** How many changes Ctrl/Cmd+Z can take back */
 const UNDO_MAX = 20;
@@ -163,28 +164,21 @@ export class BoardState {
 			if (now) this.replace(applyWrite(now, field, key, currentWriteValue(base, key)));
 		};
 		try {
-			const res = await fetch('/api/items/update', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ itemId: id, field: key, value })
-			});
-			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string } | null;
-			if (!res.ok || !body?.ok || !body.item) {
+			const r = await api<{ item: WorkItem }>('/api/items/update', 'POST', { itemId: id, field: key, value });
+			if (!r.ok || !r.body.item) {
 				rollback();
-				this.notify(body?.error ?? `Couldn't save (HTTP ${res.status})`, 'error');
+				const why = r.ok ? "Couldn't save" : r.network ? `${UNREACHABLE} Your change was undone.` : failText(r, "Couldn't save");
+				this.notify(why, 'error');
 				return false;
 			}
-			this.ownWrites.set(id, body.item.updatedAt);
-			this.confirmed.set(id, body.item);
+			const item = r.body.item;
+			this.ownWrites.set(id, item.updatedAt);
+			this.confirmed.set(id, item);
 			if (isLatest()) {
 				this.latest.delete(slot);
-				this.replace(this.withNewerWrites(body.item, mySeq));
+				this.replace(this.withNewerWrites(item, mySeq));
 			}
 			return true;
-		} catch {
-			rollback();
-			this.notify("Couldn't reach the board server. Your change was undone.", 'error');
-			return false;
 		} finally {
 			this.end(id);
 		}
@@ -214,28 +208,18 @@ export class BoardState {
 
 	/** The full Markdown description and its version, for the editor. */
 	async loadDescription(id: string): Promise<{ ok: true; description: string; version: string; editable: boolean } | { ok: false; error: string }> {
-		try {
-			const res = await fetch(`/api/items/description?id=${encodeURIComponent(id)}`, { headers: { accept: 'application/json' }, cache: 'no-store' });
-			const body = (await res.json().catch(() => null)) as { ok?: boolean; description?: string; version?: string; editable?: boolean; error?: string } | null;
-			if (!res.ok || !body?.ok || typeof body.description !== 'string' || typeof body.version !== 'string') {
-				return { ok: false, error: body?.error ?? `Couldn't load the description (HTTP ${res.status})` };
-			}
-			return { ok: true, description: body.description, version: body.version, editable: body.editable !== false };
-		} catch {
-			return { ok: false, error: "Couldn't reach the board server." };
+		const r = await api<{ description: string; version: string; editable?: boolean }>(`/api/items/description?id=${encodeURIComponent(id)}`);
+		if (!r.ok || typeof r.body.description !== 'string' || typeof r.body.version !== 'string') {
+			return { ok: false, error: r.ok ? "Couldn't load the description" : failText(r, "Couldn't load the description") };
 		}
+		return { ok: true, description: r.body.description, version: r.body.version, editable: r.body.editable !== false };
 	}
 
 	/** An item's comments (GitLab notes), oldest thread first. Loaded on demand, never cached. */
 	async loadComments(id: string): Promise<{ ok: true; threads: CommentThread[]; more: boolean } | { ok: false; error: string }> {
-		try {
-			const res = await fetch(`/api/items/comments?id=${encodeURIComponent(id)}`, { headers: { accept: 'application/json' }, cache: 'no-store' });
-			const body = (await res.json().catch(() => null)) as { ok?: boolean; threads?: CommentThread[]; more?: boolean; error?: string } | null;
-			if (!res.ok || !body?.ok || !Array.isArray(body.threads)) return { ok: false, error: body?.error ?? `Couldn't load the comments (HTTP ${res.status})` };
-			return { ok: true, threads: body.threads, more: body.more === true };
-		} catch {
-			return { ok: false, error: "Couldn't reach the board server." };
-		}
+		const r = await api<{ threads: CommentThread[]; more?: boolean }>(`/api/items/comments?id=${encodeURIComponent(id)}`);
+		if (!r.ok || !Array.isArray(r.body.threads)) return { ok: false, error: r.ok ? "Couldn't load the comments" : failText(r, "Couldn't load the comments") };
+		return { ok: true, threads: r.body.threads, more: r.body.more === true };
 	}
 
 	/**
@@ -247,41 +231,24 @@ export class BoardState {
 		body: string,
 		discussionId: string | null = null
 	): Promise<{ ok: true; comment: Comment; discussionId: string } | { ok: false; error: string }> {
-		try {
-			const res = await fetch('/api/items/comments', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ itemId, body, discussionId })
-			});
-			const r = (await res.json().catch(() => null)) as { ok?: boolean; comment?: Comment; discussionId?: string; error?: string } | null;
-			if (!res.ok || !r?.ok || !r.comment || typeof r.discussionId !== 'string') return { ok: false, error: r?.error ?? `Couldn't save the comment (HTTP ${res.status})` };
-			return { ok: true, comment: r.comment, discussionId: r.discussionId };
-		} catch {
-			return { ok: false, error: "Couldn't reach the board server." };
+		const r = await api<{ comment: Comment; discussionId: string }>('/api/items/comments', 'POST', { itemId, body, discussionId });
+		if (!r.ok || !r.body.comment || typeof r.body.discussionId !== 'string') {
+			return { ok: false, error: r.ok ? "Couldn't save the comment" : failText(r, "Couldn't save the comment") };
 		}
+		return { ok: true, comment: r.body.comment, discussionId: r.body.discussionId };
 	}
 
 	/** Edit a comment's text. Not optimistic: the editor keeps the text until GitLab has it. */
 	async editComment(itemId: string, noteId: string, body: string): Promise<{ ok: true; comment: Comment } | { ok: false; error: string }> {
-		const r = await this.commentRequest('PATCH', { itemId, noteId, body });
-		return r.ok && r.comment ? { ok: true, comment: r.comment } : { ok: false, error: r.error ?? "Couldn't save the comment" };
+		const r = await api<{ comment: Comment }>('/api/items/comments', 'PATCH', { itemId, noteId, body });
+		if (!r.ok || !r.body.comment) return { ok: false, error: r.ok ? "Couldn't save the comment" : failText(r, "GitLab didn't take the change") };
+		return { ok: true, comment: r.body.comment };
 	}
 
 	/** Delete a comment (the UI asks first). */
 	async deleteComment(itemId: string, noteId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-		const r = await this.commentRequest('DELETE', { itemId, noteId });
-		return r.ok ? { ok: true } : { ok: false, error: r.error ?? "Couldn't delete the comment" };
-	}
-
-	private async commentRequest(method: 'PATCH' | 'DELETE', payload: object): Promise<{ ok: boolean; comment?: Comment; error?: string }> {
-		try {
-			const res = await fetch('/api/items/comments', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-			const r = (await res.json().catch(() => null)) as { ok?: boolean; comment?: Comment; error?: string } | null;
-			if (!res.ok || !r?.ok) return { ok: false, error: r?.error ?? `GitLab didn't take the change (HTTP ${res.status})` };
-			return { ok: true, comment: r.comment };
-		} catch {
-			return { ok: false, error: "Couldn't reach the board server." };
-		}
+		const r = await api('/api/items/comments', 'DELETE', { itemId, noteId });
+		return r.ok ? { ok: true } : { ok: false, error: failText(r, "GitLab didn't take the change") };
 	}
 
 	/**
@@ -299,22 +266,16 @@ export class BoardState {
 		const mySeq = ++this.seq;
 		this.begin(id);
 		try {
-			const res = await fetch('/api/items/update', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ itemId: id, field: 'description', value: text, baseVersion })
-			});
-			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string; conflict?: boolean } | null;
-			if (!res.ok || !body?.ok || !body.item) {
-				return { ok: false, error: body?.error ?? `Couldn't save (HTTP ${res.status})`, conflict: !!body?.conflict };
+			const r = await api<{ item: WorkItem; conflict?: boolean }>('/api/items/update', 'POST', { itemId: id, field: 'description', value: text, baseVersion });
+			if (!r.ok || !r.body.item) {
+				if (!r.ok && r.network) return { ok: false, error: `${UNREACHABLE} Your text has not been saved.`, conflict: false };
+				return { ok: false, error: r.ok ? "Couldn't save" : failText(r, "Couldn't save"), conflict: !r.ok && !!r.body?.conflict };
 			}
-			this.ownWrites.set(id, body.item.updatedAt);
-			this.confirmed.set(id, body.item);
+			this.ownWrites.set(id, r.body.item.updatedAt);
+			this.confirmed.set(id, r.body.item);
 			// Field edits started meanwhile are still in flight: keep showing them on top
-			this.replace(this.withNewerWrites(body.item, mySeq));
+			this.replace(this.withNewerWrites(r.body.item, mySeq));
 			return { ok: true };
-		} catch {
-			return { ok: false, error: "Couldn't reach the board server. Your text has not been saved.", conflict: false };
 		} finally {
 			this.end(id);
 		}
@@ -329,26 +290,17 @@ export class BoardState {
 		description?: string;
 		values?: Record<string, WriteValue>;
 	}): Promise<WorkItem | null> {
-		try {
-			const res = await fetch('/api/items/create', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(input)
-			});
-			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string } | null;
-			if (!res.ok || !body?.ok || !body.item) {
-				const what = input.type?.toLowerCase() === 'epic' ? 'epic' : 'issue';
-				this.notify(body?.error ?? `Couldn't create the ${what} (HTTP ${res.status})`, 'error');
-				return null;
-			}
-			this.ownWrites.set(body.item.id, body.item.updatedAt);
-			this.replace(body.item);
-			this.notify(`Created ${body.item.ref}`);
-			return body.item;
-		} catch {
-			this.notify("Couldn't reach the board server.", 'error');
+		const r = await api<{ item: WorkItem }>('/api/items/create', 'POST', input);
+		if (!r.ok || !r.body.item) {
+			const what = input.type?.toLowerCase() === 'epic' ? 'epic' : 'issue';
+			this.notify(r.ok ? `Couldn't create the ${what}` : failText(r, `Couldn't create the ${what}`), 'error');
 			return null;
 		}
+		const item = r.body.item;
+		this.ownWrites.set(item.id, item.updatedAt);
+		this.replace(item);
+		this.notify(`Created ${item.ref}`);
+		return item;
 	}
 
 	/**
@@ -362,23 +314,15 @@ export class BoardState {
 		if (!it) return false;
 		this.begin(id);
 		try {
-			const res = await fetch('/api/items/delete', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ itemId: id })
-			});
-			const body = (await res.json().catch(() => null)) as { ok: boolean; error?: string } | null;
-			if (!res.ok || !body?.ok) {
-				this.notify(body?.error ?? `Couldn't delete ${it.ref} (HTTP ${res.status})`, 'error');
+			const r = await api('/api/items/delete', 'POST', { itemId: id });
+			if (!r.ok) {
+				this.notify(r.network ? `${UNREACHABLE} ${it.ref} was not deleted.` : failText(r, `Couldn't delete ${it.ref}`), 'error');
 				return false;
 			}
 			this.forgetItem(id);
 			this.onremove(id);
 			this.notify(`Deleted ${it.ref}`);
 			return true;
-		} catch {
-			this.notify(`Couldn't reach the board server. ${it.ref} was not deleted.`, 'error');
-			return false;
 		} finally {
 			this.end(id);
 		}
