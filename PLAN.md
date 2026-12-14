@@ -29,7 +29,7 @@ and mutations are best guesses for GitLab 18.x and are marked `VERIFY(phase0)` i
 
 All server state is in memory per process: the item and schema caches, the write log that replays writes into a
 load that was running, and the write rate limiter. With several replicas, either use sticky sessions or move
-this state to a shared store such as Redis. See the README's deployment notes.
+this state to a shared store such as Redis. See "Running more than one replica" in the README.
 
 ## 4. Accepted limitations (revisit only if needed)
 
