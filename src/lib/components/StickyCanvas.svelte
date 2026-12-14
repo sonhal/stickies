@@ -7,6 +7,7 @@
 	import { slotVar, type ColorSlot } from '$lib/colors';
 	import type { OptionDef, ProjectRef, WorkItem } from '$lib/fields/types';
 	import Avatar from './ui/Avatar.svelte';
+	import StatusIcon from './ui/StatusIcon.svelte';
 	import Tally from './Tally.svelte';
 	import type { NoteDrag } from '$lib/client/noteDrag.svelte';
 
@@ -175,8 +176,8 @@
 	<span class="title">{item.title}</span>
 	<span class="foot">
 		{#if since}<Tally {since} {now} />{:else if since === undefined}<span class="tally-loading" title="Reading how long this has been In progress…" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
-		<span class="status" class:none={!status}>
-			<span class="dot" style:background={status?.color ?? 'transparent'} aria-hidden="true"></span>
+		<span class="status" class:none={!status} style:--status={status?.color ?? 'var(--text-muted)'}>
+			<StatusIcon {status} size={11} />
 			<span class="status-label">{status?.label ?? 'No status'}</span>
 		</span>
 		{#if people.length}
@@ -601,38 +602,41 @@
 	.foot {
 		margin-top: auto;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 6px 8px;
 		min-width: 0;
 		font-size: 12px;
 		color: var(--text-muted);
 	}
+	/* The status as a label: a pill tinted with GitLab's status color, its name always shown */
 	.status {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
-		min-width: 0;
+		gap: 4px;
+		flex: none;
+		max-width: 100%;
+		height: 20px;
+		padding: 0 8px 0 6px;
+		border: 1px solid color-mix(in srgb, var(--status) 55%, transparent);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--status) 16%, var(--surface-2));
+		color: var(--text-primary);
+		font-size: 11.5px;
+		font-weight: 500;
+		line-height: 1;
 		white-space: nowrap;
 	}
 	.status-label {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.status.none {
+		border-style: dashed;
+		background: transparent;
+		color: var(--text-muted);
 		font-style: italic;
-	}
-	.dot {
-		flex: none;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 50%, transparent);
-	}
-	/* A narrow note keeps the status dot and drops its text (it's in the tooltip and the panel) */
-	@container (max-width: 200px) {
-		.status-label {
-			display: none;
-		}
 	}
 	.people {
 		margin-left: auto;

@@ -3,6 +3,7 @@
 	import type { QuadrantKey } from '$lib/query/types';
 	import { slotVar, type ColorSlot } from '$lib/colors';
 	import type { OptionDef, WorkItem } from '$lib/fields/types';
+	import StatusIcon from './ui/StatusIcon.svelte';
 
 	interface Props {
 		/** Accessible name of the grid */
@@ -78,9 +79,9 @@
 									onclick={() => onselect(p.item)}
 								>
 									<span class="title">{p.item.title}</span>
-									<span class="status" class:none={!status}>
-										<span class="dot" style:background={status?.color ?? 'transparent'} aria-hidden="true"></span>
-										<span class="status-label">{status?.label ?? 'no status'}</span>
+									<span class="status" class:none={!status} style:--status={status?.color ?? 'var(--text-muted)'}>
+										<StatusIcon {status} size={10} />
+										<span class="status-label">{status?.label ?? 'No status'}</span>
 									</span>
 								</button>
 							{/each}
@@ -184,9 +185,8 @@
 		min-width: 0;
 	}
 
-	/* ---- The card: one line, epic color bar, status dot ------------------------ */
+	/* ---- The card: one line, epic color bar, status label ------------------------ */
 	.note {
-		container-type: inline-size;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -231,36 +231,36 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* The status as a label: a pill tinted with GitLab's status color, as on the sticky canvas. It keeps
+	   its name on narrow cards (shortened with … when there's no room) and gives way to the title first. */
 	.status {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 3px;
 		flex: 0 1 auto;
 		min-width: 0;
-		max-width: 45%;
-		font-size: 11px;
-		color: var(--text-muted);
+		max-width: 60%;
+		height: 16px;
+		padding: 0 6px 0 4px;
+		border: 1px solid color-mix(in srgb, var(--status) 55%, transparent);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--status) 16%, var(--surface-2));
+		color: var(--text-primary);
+		font-size: 10.5px;
+		font-weight: 500;
+		line-height: 1;
 		white-space: nowrap;
 	}
 	.status-label {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.status.none {
+		border-style: dashed;
+		background: transparent;
+		color: var(--text-muted);
 		font-style: italic;
-	}
-	.dot {
-		flex: none;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 50%, transparent);
-	}
-	/* Narrow cards (several positions side by side): keep the dot, drop the status text */
-	@container (max-width: 190px) {
-		.status-label {
-			display: none;
-		}
 	}
 	.empty {
 		margin: 0;
