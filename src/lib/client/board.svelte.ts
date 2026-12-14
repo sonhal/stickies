@@ -33,10 +33,11 @@ export class BoardState {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- private bookkeeping, never read by a template
 	private confirmed = new Map<string, WorkItem>();
 	/**
-	 * Field changes made from this tab (saved, or still saving), oldest first, with the value that
-	 * takes each back. Writing the value that is already there is not a step.
+	 * Changes made from this tab (saved, or still saving), oldest first, with the values that take
+	 * each back. One step can hold several fields (a sticky note dragged on both axes is one move).
+	 * Writing the value that is already there is not part of a step.
 	 */
-	private undoStack: { id: string; key: WriteField; previous: WriteValue; ref: string }[] = [];
+	private undoStack: UndoStep[] = [];
 
 	reg: FieldRegistry = $derived(this.data.registry);
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- rebuilt by $derived, never mutated
@@ -86,43 +87,66 @@ export class BoardState {
 	 * value. Newer writes to other fields of the same item are re-applied on top of a response.
 	 */
 	async update(id: string, key: WriteField, value: WriteValue): Promise<boolean> {
-		return this.write(id, key, value, true);
+		return this.updateMany(id, [{ key, value }]);
 	}
 
 	/**
-	 * Take back the last change that was saved from this tab (Ctrl/Cmd+Z): writes the field's
-	 * previous value. Says what happened in a toast. The undo itself is not remembered, so a second
-	 * undo goes one change further back instead of redoing.
+	 * Several fields of one item at once (each its own write, sent together), undone as ONE step:
+	 * Ctrl/Cmd+Z after dragging a note to another cell puts it back on both axes. True when every
+	 * write was saved; a refused one is rolled back on its own and leaves the undo step.
 	 */
-	async undo(): Promise<boolean> {
-		let entry = this.undoStack.pop();
-		// Skip changes to items that are no longer loaded (closed long ago, moved out of the group).
-		while (entry && !this.byId.has(entry.id)) entry = this.undoStack.pop();
-		if (!entry) {
-			this.notify('Nothing to undo');
-			return false;
-		}
-		const ok = await this.write(entry.id, entry.key, entry.previous, false);
-		if (ok) this.notify(`Undone: ${entry.ref}`);
-		// Not saved (write() said why): keep it, so undo can be tried again.
-		else this.undoStack.push(entry);
-		return ok;
-	}
-
-	private async write(id: string, key: WriteField, value: WriteValue, undoable: boolean): Promise<boolean> {
+	async updateMany(id: string, writes: { key: WriteField; value: WriteValue }[]): Promise<boolean> {
 		const before = this.byId.get(id);
 		if (!before) return false;
 		// Remembered at once, not when GitLab answers: Ctrl+Z right after a change takes back that
-		// change even while it is still saving. Dropped again if the save fails.
-		const previous = currentWriteValue(before, key);
-		const undoEntry = undoable && JSON.stringify(previous) !== JSON.stringify(value) ? { id, key, previous, ref: before.ref } : null;
-		if (undoEntry) {
-			this.undoStack.push(undoEntry);
+		// change even while it is still saving. Fields whose save fails leave the step again.
+		const changes = writes
+			.map((w) => ({ key: w.key, previous: currentWriteValue(before, w.key), value: w.value }))
+			.filter((c) => JSON.stringify(c.previous) !== JSON.stringify(c.value));
+		const step: UndoStep | null = changes.length
+			? { id, ref: before.ref, fields: changes.map(({ key, previous }) => ({ key, previous })) }
+			: null;
+		if (step) {
+			this.undoStack.push(step);
 			if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
 		}
-		const forget = () => {
-			if (undoEntry) this.undoStack = this.undoStack.filter((u) => u !== undoEntry);
-		};
+		const results = await Promise.all(writes.map((w) => this.write(id, w.key, w.value)));
+		if (step) this.keepSaved(step, writes.filter((_, n) => !results[n]).map((w) => w.key));
+		return results.every(Boolean);
+	}
+
+	/** Drop the fields whose save failed from an undo step, and the step itself once it is empty. */
+	private keepSaved(step: UndoStep, failed: WriteField[]) {
+		if (!failed.length) return;
+		step.fields = step.fields.filter((f) => !failed.includes(f.key));
+		if (!step.fields.length) this.undoStack = this.undoStack.filter((u) => u !== step);
+	}
+
+	/**
+	 * Take back the last change that was saved from this tab (Ctrl/Cmd+Z): writes the fields'
+	 * previous values. Says what happened in a toast. The undo itself is not remembered, so a second
+	 * undo goes one change further back instead of redoing.
+	 */
+	async undo(): Promise<boolean> {
+		let step = this.undoStack.pop();
+		// Skip changes to items that are no longer loaded (closed long ago, moved out of the group).
+		while (step && !this.byId.has(step.id)) step = this.undoStack.pop();
+		if (!step) {
+			this.notify('Nothing to undo');
+			return false;
+		}
+		const results = await Promise.all(step.fields.map((f) => this.write(step.id, f.key, f.previous)));
+		const ok = results.every(Boolean);
+		if (ok) this.notify(`Undone: ${step.ref}`);
+		// Not all saved (write() said why): keep what wasn't taken back, so undo can be tried again.
+		else this.undoStack.push({ ...step, fields: step.fields.filter((_, n) => !results[n]) });
+		return ok;
+	}
+
+	/** One optimistic field write (see update). Undo bookkeeping is the caller's. */
+	private async write(id: string, key: WriteField, value: WriteValue): Promise<boolean> {
+		const before = this.byId.get(id);
+		if (!before) return false;
 		const field = key === 'title' ? null : (this.fieldsByKey.get(key) ?? null);
 		const slot = `${id}\u0000${key}`;
 		const mySeq = ++this.seq;
@@ -147,7 +171,6 @@ export class BoardState {
 			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string } | null;
 			if (!res.ok || !body?.ok || !body.item) {
 				rollback();
-				forget();
 				this.notify(body?.error ?? `Couldn't save (HTTP ${res.status})`, 'error');
 				return false;
 			}
@@ -160,7 +183,6 @@ export class BoardState {
 			return true;
 		} catch {
 			rollback();
-			forget();
 			this.notify("Couldn't reach the board server. Your change was undone.", 'error');
 			return false;
 		} finally {
@@ -457,6 +479,13 @@ export class BoardState {
 			return { id: o.id, label: o.label, hint: o.hint, ...(epic && { badge: i.type, color: slotVar(this.colors.slotFor(i)) }) };
 		});
 	}
+}
+
+/** One undo step: an item's fields, with the values that take them back */
+interface UndoStep {
+	id: string;
+	ref: string;
+	fields: { key: WriteField; previous: WriteValue }[];
 }
 
 /** One parent in a picker (the shape of OptionPicker's PickOption) */

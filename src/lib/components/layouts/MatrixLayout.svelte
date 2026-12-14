@@ -203,8 +203,8 @@
 		if ('error' in res) return ui.toast(res.error, 'error');
 		if (!res.writes.length) return;
 		land(item.id);
-		const results = await Promise.all(res.writes.map((w) => board.update(item.id, w.key, w.value)));
-		if (results.every(Boolean)) {
+		// One undo step for the whole move, however many fields it changes
+		if (await board.updateMany(item.id, res.writes)) {
 			announce = `Moved ${item.ref} to ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
 		}
 	}
@@ -257,12 +257,9 @@
 		const res = moveWrites(item, x, y, to);
 		if ('error' in res) return ui.toast(res.error, 'error');
 		land(item.id);
-		const results = await Promise.all([
-			board.update(item.id, 'native:status', status.id),
-			...res.writes.map((w) => board.update(item.id, w.key, w.value))
-		]);
+		const ok = await board.updateMany(item.id, [{ key: 'native:status', value: status.id }, ...res.writes]);
 		const verb = from === 'parked' ? 'Unparked' : 'Reopened';
-		if (results.every(Boolean)) announce = `${verb} ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
+		if (ok) announce = `${verb} ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
 	}
 
 	function onDrop(id: string, from: DragSource, to: DropTarget) {
