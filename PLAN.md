@@ -20,7 +20,6 @@ and mutations are best guesses for GitLab 18.x and are marked `VERIFY(phase0)` i
 | Item | Notes |
 |---|---|
 | **Bulk edit** | Select several issues (`X` toggles the selection, as in Linear) and set a field on all of them in one action. Each item is still one allowlisted mutation; undo should treat the batch as one step (`board.updateMany` already does this for one item). |
-| **`W` to edit weight** | Planned with `S`/`A`/`L` but never added. Add it to `src/lib/client/shortcuts.ts` and the shell's key handler. |
 | **Timeline layout** | For epics: bars from start date to due date. A fourth layout next to list, board and matrix. |
 | **Iterations or milestones as cycles** | Linear-style cycle views (current, next, previous) built on GitLab iterations, falling back to milestones. |
 | **GitLab webhooks** | Invalidate the per-viewer caches when an issue changes, instead of waiting for the 30 s cache to expire. The endpoint needs a secret token check and must not expose data. |

@@ -648,7 +648,7 @@
 
 	{#if ui.shortcutsOpen && shortcutSheet.current}
 		{@const ShortcutSheet = shortcutSheet.current}
-		<ShortcutSheet readOnly={ui.readOnly} onclose={() => (ui.shortcutsOpen = false)} />
+		<ShortcutSheet readOnly={ui.readOnly} hasField={(k) => !!board.field(k)} onclose={() => (ui.shortcutsOpen = false)} />
 	{/if}
 
 	{#if deleteItem && deleteWords && !ui.readOnly && confirmDialog.current}

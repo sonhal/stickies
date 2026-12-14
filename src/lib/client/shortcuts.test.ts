@@ -34,6 +34,15 @@ describe('shortcut list', () => {
 		expect(shortcutGroups(false).map((g) => g.group)).toEqual(SHORTCUT_GROUPS);
 	});
 
+	it('a field editor key is listed only when the board has that field', () => {
+		const labels = (has: (k: string) => boolean) =>
+			shortcutGroups(false, has).flatMap((g) => g.items.map((s) => s.label));
+		expect(labels(() => true)).toContain('Change weight');
+		const noWeight = labels((k) => k !== 'native:weight');
+		expect(noWeight).not.toContain('Change weight');
+		expect(noWeight).toContain('Change status');
+	});
+
 	it('draws ⌘ on a Mac and Ctrl elsewhere', () => {
 		expect(keyCaps('Mod+K', true)).toEqual([['⌘', 'K']]);
 		expect(keyCaps('Mod+K', false)).toEqual([['Ctrl', 'K']]);

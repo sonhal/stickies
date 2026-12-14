@@ -1,10 +1,15 @@
 <script lang="ts">
 	import { keyCaps, shortcutGroups } from '$lib/client/shortcuts';
+	import type { FieldKey } from '$lib/fields/types';
 
-	let { readOnly, onclose }: { readOnly: boolean; onclose: () => void } = $props();
+	let {
+		readOnly,
+		hasField,
+		onclose
+	}: { readOnly: boolean; hasField: (key: FieldKey) => boolean; onclose: () => void } = $props();
 
 	const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-	const groups = $derived(shortcutGroups(readOnly));
+	const groups = $derived(shortcutGroups(readOnly, hasField));
 	let dialog: HTMLElement | undefined = $state();
 	const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
 

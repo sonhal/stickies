@@ -376,7 +376,7 @@ step('inline edit: a number field (Story points) is saved as a number', async (p
 	if (v?.value !== 7) throw new Error(`story points are ${JSON.stringify(v)}`);
 });
 
-step('weight is hidden: not in the panel, not on w, and the server refuses it', async (p) => {
+step('weight is hidden: not in the panel, not on w or in the shortcut sheet, and the server refuses it', async (p) => {
 	await p.waitForSelector('aside.detail article');
 	if (await p.locator('aside.detail dt', { hasText: /^Weight$/ }).count()) throw new Error('the panel still shows Weight');
 	const reg = await p.evaluate(async () => (await (await fetch('/api/board')).json()).board.registry.fields.map((f) => f.key));
@@ -385,6 +385,13 @@ step('weight is hidden: not in the panel, not on w, and the server refuses it', 
 	await p.keyboard.press('w');
 	await p.waitForTimeout(200);
 	if (await p.locator('[role="dialog"][aria-label="Edit Weight"]').count()) throw new Error('w still opens a weight editor');
+	await p.keyboard.press('?');
+	await p.waitForSelector('.sheet[role="dialog"]');
+	const sheet = await p.locator('.sheet[role="dialog"]').innerText();
+	if (!sheet.includes('Change status')) throw new Error('the shortcut sheet lacks Change status');
+	if (sheet.includes('Change weight')) throw new Error('the shortcut sheet lists W for the hidden weight');
+	await p.keyboard.press('Escape');
+	await p.waitForSelector('.sheet[role="dialog"]', { state: 'detached' });
 	const status = await p.evaluate(async () => {
 		const id = (await (await fetch('/api/board')).json()).board.items[0].id;
 		const r = await fetch('/api/items/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ itemId: id, field: 'native:weight', value: 3 }) });
