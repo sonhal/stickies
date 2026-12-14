@@ -1,10 +1,11 @@
 /**
  * Deleting a work item (any type, epics too): `{ itemId }` → the allowlisted workItemDelete.
  *
- * Same path as the other writes: the route runs guardWrite first (signed-in user, no kiosk,
- * same origin, JSON, rate limit), then the item must be on the viewer's own board. The id sent to
- * GitLab is the one from the board, not the browser's string. The board's `canDelete` hint is NOT
- * checked here: GitLab decides with the user's own token (normally only project Owners may delete),
+ * Same path as the other writes: the route runs guardWrite first (signed-in user, or the kiosk
+ * when KIOSK_EDIT is on, as for every other edit; same origin, JSON, rate limit), then the item
+ * must be on the viewer's own board. The id sent to GitLab is the one from the board, not the
+ * browser's string. The board's `canDelete` hint is NOT checked here: GitLab decides with the
+ * viewer's token (normally only project Owners may delete; for the kiosk, GITLAB_TOKEN's role),
  * and a refusal comes back as 403 "You don't have permission…".
  *
  * Children: GitLab removes the parent links along with the parent, so issues and tasks under the

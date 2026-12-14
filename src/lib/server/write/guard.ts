@@ -48,8 +48,9 @@ export async function guardWrite(
 	if (!rate.take(userKey)) {
 		return { ok: false, status: 429, error: 'Too many changes in a short time. Wait a minute and try again.' };
 	}
+	if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Request too large' };
 	const text = await request.text();
-	if (text.length > MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Request too large' };
+	if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Request too large' };
 	try {
 		return { ok: true, body: JSON.parse(text), userKey };
 	} catch {

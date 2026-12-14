@@ -110,10 +110,25 @@
 	);
 	/** Items whose last ask failed (network, server error): no marks and no placeholder, until their status changes */
 	let failed = $state<Record<string, string>>({});
+	/**
+	 * What to ask about next, as a string: the effect below only re-runs (and cancels a request on its
+	 * way) when this changes, not on every change to the board's items.
+	 */
+	const askKey = $derived(
+		grid
+			? doing
+					.filter((i) => progress[i.id]?.statusId !== i.statusId && failed[i.id] !== i.statusId)
+					.slice(0, 80)
+					.map((i) => `${i.id} ${i.statusId}`)
+					.join('\n')
+			: ''
+	);
 	$effect(() => {
-		if (!grid) return;
-		const ask = doing.filter((i) => progress[i.id]?.statusId !== i.statusId && failed[i.id] !== i.statusId).slice(0, 80);
-		if (!ask.length) return;
+		if (!askKey) return;
+		const ask = askKey.split('\n').map((line) => {
+			const [id, statusId] = line.split(' ');
+			return { id, statusId };
+		});
 		const ctl = new AbortController();
 		const fail = () => {
 			if (ctl.signal.aborted) return;
