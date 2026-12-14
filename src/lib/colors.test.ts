@@ -33,4 +33,25 @@ describe('epic colors', () => {
 			['No epic', 1]
 		]);
 	});
+
+	it('never treats a plain issue as an epic', () => {
+		const issue = item({}, { title: 'Just an issue' });
+		const task = item({}, { parentId: issue.id, type: 'Task' });
+		const underUnloadedIssue = item({}, { parentId: 'gid://gitlab/WorkItem/888888', type: 'Task' });
+		const c = new EpicColors([issue, task, underUnloadedIssue], {}, () => null);
+		expect(c.epic(task)).toBeNull();
+		expect(c.epic(underUnloadedIssue)).toBeNull();
+		expect(c.slotFor(task)).toBe('none');
+		expect(c.swatches([issue, task, underUnloadedIssue]).map((s) => [s.title, s.count])).toEqual([['No epic', 3]]);
+	});
+
+	it('skips non-epic ancestors and uses the top-most epic', () => {
+		const top = item({}, { type: 'Epic', title: 'Top' });
+		const sub = item({}, { type: 'Epic', title: 'Sub', parentId: top.id });
+		const issue = item({}, { parentId: sub.id });
+		const task = item({}, { parentId: issue.id, type: 'Task' });
+		const c = new EpicColors([top, sub, issue, task]);
+		expect(c.epic(task)?.title).toBe('Top');
+		expect(c.epic(issue)?.title).toBe('Top');
+	});
 });
