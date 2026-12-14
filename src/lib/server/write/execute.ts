@@ -35,7 +35,6 @@ async function run(session: Session, kind: 'update' | 'create', input: Record<st
 			return reply({ ok: false, error: outcome.error }, outcome.status);
 		}
 		const item = updateCachedItem(session, outcome.workItem);
-		if (!item) return reply({ ok: false, error: 'GitLab answered, but the result could not be read.' }, 502);
 		return reply({ ok: true, item });
 	} catch (err) {
 		if (err instanceof GitLabError) {

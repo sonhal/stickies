@@ -9,7 +9,7 @@
  */
 import * as v from 'valibot';
 import { appliesTo, optionById } from '$lib/fields/registry';
-import { labelScope, scopedConflict, type WriteValue } from '$lib/fields/apply';
+import { scopedConflict, type WriteValue } from '$lib/fields/apply';
 import type { FieldDef, FieldKey, FieldRegistry, WorkItem } from '$lib/fields/types';
 import { mergeWidgets, widgetInput as W } from '../gitlab/mutations';
 
@@ -270,8 +270,6 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 	}
 	return { ok: true, input };
 }
-
-export { labelScope };
 
 /**
  * GitLab runs quick actions (`/move`, `/assign`, `/label`, `/clone` …) written at the start of a line

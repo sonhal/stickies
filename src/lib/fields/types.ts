@@ -177,7 +177,3 @@ export interface BoardData {
 	/** Closed items older than this many days are not fetched */
 	closedDaysMax: number;
 }
-
-export const isCustomKey = (k: string): k is `custom:${string}` => k.startsWith('custom:');
-export const isNativeKey = (k: string): k is `native:${NativeField}` =>
-	k.startsWith('native:') && (NATIVE_FIELDS as readonly string[]).includes(k.slice(7));

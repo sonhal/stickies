@@ -146,12 +146,8 @@ export const canGroupBy = (f: FieldDef) =>
 
 export const canSortBy = (f: FieldDef) => f.ordered || f.kind === 'text' || f.kind === 'people' || f.kind === 'ref' || f.kind === 'singleSelect';
 
-export const canFilter = (_f: FieldDef) => true;
-
 /** Board columns: any single-select field, status, or a ref field (project/parent). */
 export const canBeColumns = (f: FieldDef) => ['singleSelect', 'status', 'ref', 'people'].includes(f.kind);
-
-export const canBeAxis = (f: FieldDef) => f.ordered && ['singleSelect', 'status', 'number', 'date', 'multiSelect'].includes(f.kind);
 
 /** Fields in a stable, readable menu order: status, custom fields, then the other native fields. */
 export function menuFields(reg: FieldRegistry, pred: (f: FieldDef) => boolean = () => true): FieldDef[] {

@@ -494,11 +494,6 @@ export async function loadBoard(session: Session, opts: { fresh?: boolean } = {}
 
 // ---- Used by the write path --------------------------------------------------------------------
 
-/** The viewer's merged registry and items, loading them if needed. */
-export async function boardFor(session: Session): Promise<BoardData> {
-	return loadBoard(session);
-}
-
 /** After a successful write: put GitLab's returned item into the viewer's cache, no refetch. */
 export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem {
 	const key = viewerKey(session);
