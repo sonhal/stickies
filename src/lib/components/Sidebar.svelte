@@ -156,6 +156,12 @@
 		</ul>
 	</div>
 
+	{#if ui.canManageLabels}
+		<div class="section">
+			<h2><a href="/labels" class:active={path === '/labels'} onclick={onnavigate} title="Create, rename, recolour and delete group and project labels">Labels</a></h2>
+		</div>
+	{/if}
+
 	<div class="foot">
 		{#if viewer?.kind === 'user'}
 			{#if board.reg.currentUserId}<Avatar id={board.reg.currentUserId} name={viewer.name} src={personAvatar(board.reg, board.reg.currentUserId)} size={20} />{/if}

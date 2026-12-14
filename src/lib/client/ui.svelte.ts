@@ -51,6 +51,13 @@ export class UiState {
 	filterRequest = $state(0);
 	/** Kiosk / read-only screen */
 	readOnly = $state(false);
+	/** Signed in with your own GitLab account: may open /labels and create labels from a picker (never the kiosk) */
+	canManageLabels = $state(false);
+	/**
+	 * Reload the board. `fresh`: straight from GitLab, labels and fields included (the Refresh button,
+	 * and after a label changed). Set by the shell.
+	 */
+	refresh: (fresh?: boolean) => Promise<void> = async () => {};
 	/**
 	 * Auto-cycle (`?cycle`) carried from page to page: the param's value, or null when off.
 	 * Kept by the shell (see cycleAfterNavigate), read by the matrix.
