@@ -111,4 +111,12 @@ describe('the Priority × effort board', () => {
 		expect(shown('toDo')).toEqual([todo.id]);
 		expect(shown('all')).toEqual([todo.id, doing.id, done.id, canceled.id, closedNoStatus.id]);
 	});
+
+	it('shows issues only: no tasks or epics, whatever their status', () => {
+		const task = item({ 'native:status': opt('s-todo') }, { type: 'Task' });
+		const epic = item({ 'native:status': opt('s-todo') }, { type: 'Epic' });
+		const run = (filter = view.filter) => runView([todo, task, epic], { ...view, filter }, ctx).items.map((i) => i.id);
+		expect(run()).toEqual([todo.id]);
+		expect(run(withStatusSelection(view.filter, readStatusParam(q('status=all'))!))).toEqual([todo.id]);
+	});
 });

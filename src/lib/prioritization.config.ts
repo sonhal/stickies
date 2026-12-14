@@ -29,7 +29,8 @@
 import { and, rule } from '$lib/query/define';
 import { defineTools } from '$lib/prioritization/tools';
 
-const notEpics = rule('native:type', 'noneOf', ['Epic']);
+/** Issues only: epics and tasks stay off the board. */
+const onlyIssues = rule('native:type', 'anyOf', ['Issue']);
 /** Open work only: done and canceled are hidden until the filter (or ?status=) asks for them. */
 const notClosed = rule('native:status', 'noneOf', ['category:done', 'category:canceled']);
 
@@ -39,7 +40,7 @@ export const prioritizationTools = defineTools([
 		name: 'Priority × effort',
 		type: 'valueEffort',
 		description: 'Quick wins top-left: high priority, small effort.',
-		filter: and(notEpics, notClosed),
+		filter: and(onlyIssues, notClosed),
 		value: { field: { name: 'Priority' }, split: 'half', title: 'Priority' },
 		effort: { field: { name: 'Effort' }, split: 'half' },
 		// A status in GitLab (To do category): parked issues leave the matrix for the Parked box
