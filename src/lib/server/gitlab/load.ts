@@ -119,6 +119,51 @@ function remember<T>(map: Map<string, T>, key: string, entry: T) {
 export function forgetViewer(key: string) {
 	schemaCache.delete(key);
 	itemsCache.delete(key);
+	writeLog.delete(key);
+}
+
+/**
+ * Writes made from the board, per viewer, oldest first: the item as GitLab returned it, or null for
+ * a delete. A load that was already running when a write was made read the item from before it; it
+ * puts these back on top of what it read (replayWrites), so it can't overwrite the write in the cache.
+ */
+const writeLog = new Map<string, { at: number; id: string; item: WorkItem | null }[]>();
+/** Longer than any load takes (ITEMS_MAX pages at a few seconds each) */
+const WRITE_LOG_MS = 10 * 60_000;
+const WRITE_LOG_MAX = 200;
+
+function logWrite(key: string, id: string, item: WorkItem | null) {
+	const now = Date.now();
+	const list = (writeLog.get(key) ?? []).filter((w) => now - w.at < WRITE_LOG_MS);
+	list.push({ at: now, id, item });
+	remember(writeLog, key, list.slice(-WRITE_LOG_MAX));
+}
+
+/** `items` without the deleted item, its children no longer pointing at it. */
+function withoutItem(items: WorkItem[], id: string): WorkItem[] {
+	return items
+		.filter((x) => x.id !== id)
+		.map((x) => {
+			if (x.parentId !== id) return x;
+			const values = { ...x.values };
+			delete values['native:parent'];
+			return { ...x, parentId: null, values };
+		});
+}
+
+/** Writes made since `since` (while a load ran), applied to what that load read. */
+function replayWrites(key: string, entry: ItemsEntry, since: number) {
+	for (const w of writeLog.get(key) ?? []) {
+		if (w.at < since) continue;
+		if (!w.item) {
+			entry.items = withoutItem(entry.items, w.id);
+			entry.seen.parents.delete(w.id);
+			continue;
+		}
+		const item = w.item;
+		const i = entry.items.findIndex((x) => x.id === item.id);
+		entry.items = i === -1 ? [item, ...entry.items] : entry.items.map((x) => (x.id === item.id ? item : x));
+	}
 }
 
 /**
@@ -315,11 +360,13 @@ function applyLabelFilter(items: WorkItem[], filter: string, seen: Seen): WorkIt
 		const titles = new Set(v?.kind === 'options' ? v.ids.map(titleOf) : []);
 		return wanted.every((w) => titles.has(w));
 	});
+	const kept = new Set(keep);
 	const parents = new Set(keep.map((i) => i.parentId));
-	return items.filter((i) => keep.includes(i) || parents.has(i.id));
+	return items.filter((i) => kept.has(i) || parents.has(i.id));
 }
 
 async function fetchAll(session: Session, baseCfg: ServerConfig, key: string, forceSchema: boolean) {
+	const started = Date.now();
 	const cred = credentialFor(session, baseCfg);
 	// GraphQL needs the group's path; GITLAB_GROUP may be a numeric id (review M6)
 	const cfg = { ...baseCfg, group: await groupPath(baseCfg, cred) };
@@ -345,6 +392,7 @@ async function fetchAll(session: Session, baseCfg: ServerConfig, key: string, fo
 	const schema = await schemaP;
 	if (!useCached) remember(schemaCache, key, schema);
 	const items = buildItems(cfg, schema.registry, await rawP);
+	replayWrites(key, items, started);
 	remember(itemsCache, key, items);
 	return { schema, items };
 }
@@ -452,7 +500,7 @@ export async function boardFor(session: Session): Promise<BoardData> {
 }
 
 /** After a successful write: put GitLab's returned item into the viewer's cache, no refetch. */
-export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem | null {
+export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem {
 	const key = viewerKey(session);
 	const entry = itemsCache.get(key);
 	const schema = schemaCache.get(key);
@@ -464,6 +512,7 @@ export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem |
 		if (i === -1) entry.items = [item, ...entry.items];
 		else entry.items = entry.items.map((x) => (x.id === item.id ? item : x));
 	}
+	logWrite(key, item.id, item);
 	return item;
 }
 
@@ -474,17 +523,12 @@ export function updateCachedItem(session: Session, raw: RawWorkItem): WorkItem |
  * offered as a parent option.
  */
 export function removeCachedItem(session: Session, id: string): void {
-	const entry = itemsCache.get(viewerKey(session));
+	const key = viewerKey(session);
+	logWrite(key, id, null);
+	const entry = itemsCache.get(key);
 	if (!entry) return;
 	entry.seen.parents.delete(id);
-	entry.items = entry.items
-		.filter((x) => x.id !== id)
-		.map((x) => {
-			if (x.parentId !== id) return x;
-			const values = { ...x.values };
-			delete values['native:parent'];
-			return { ...x, parentId: null, values };
-		});
+	entry.items = withoutItem(entry.items, id);
 }
 
 export async function capabilitiesFor(session: Session): Promise<Capabilities> {
@@ -499,4 +543,5 @@ export function _resetCaches() {
 	schemaCache.clear();
 	itemsCache.clear();
 	inFlight.clear();
+	writeLog.clear();
 }

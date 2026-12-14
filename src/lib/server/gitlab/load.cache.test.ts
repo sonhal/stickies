@@ -20,7 +20,8 @@ const cfg = {
 };
 vi.mock('../config', () => ({ serverConfig: () => cfg, ConfigError: class extends Error {} }));
 
-import { _resetCaches, FRESH_MIN_MS, invalidateSchemas, loadBoard } from './load';
+import { _resetCaches, FRESH_MIN_MS, invalidateSchemas, loadBoard, removeCachedItem, updateCachedItem } from './load';
+import type { RawWorkItem } from './normalize';
 
 const fixtures = join(__dirname, 'fixtures');
 const caps = JSON.parse(readFileSync(join(fixtures, 'capabilities.json'), 'utf8'));
@@ -30,7 +31,7 @@ const other: Session = { ...user, user: { id: 8, username: 'b', name: 'B' } };
 /** Stub GitLab. `bug` is the title GitLab currently has for label 301. */
 function gitlab() {
 	const calls: Record<string, number> = {};
-	const state = { bug: 'bug' };
+	const state: { bug: string; items: RawWorkItem[]; hold: Promise<void> | null } = { bug: 'bug', items: [], hold: null };
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (_url: string, init: { body: string }) => {
@@ -43,7 +44,12 @@ function gitlab() {
 				const schema = JSON.parse(readFileSync(join(fixtures, 'schema.json'), 'utf8'));
 				schema.group.labels.nodes[0].title = state.bug;
 				data = schema;
-			} else data = { group: { workItems: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } };
+			} else {
+				// What GitLab has when the request arrives; `hold` delays only the answer
+				const nodes = structuredClone(state.items);
+				if (state.hold) await state.hold;
+				data = { group: { workItems: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } };
+			}
 			return { ok: true, status: 200, json: async () => ({ data }) };
 		})
 	);
@@ -150,5 +156,35 @@ describe('invalidateSchemas (a label changed from the board)', () => {
 		invalidateSchemas();
 		vi.setSystemTime(Date.now() + 1);
 		expect(await labelNames(user, { fresh: true })).toContain('defect');
+	});
+});
+
+describe('a write while a load is running', () => {
+	const raw = (id: number, title: string): RawWorkItem => ({
+		id: `gid://gitlab/WorkItem/${id}`,
+		iid: id,
+		title,
+		state: 'OPEN',
+		createdAt: '2026-11-01T00:00:00Z',
+		updatedAt: '2026-11-01T00:00:00Z',
+		widgets: []
+	});
+	const titles = async () => (await loadBoard(user)).items.map((i) => i.title).sort();
+
+	it('is not overwritten in the cache by the older data that load read', async () => {
+		const g = gitlab();
+		g.state.items = [raw(1, 'Old'), raw(2, 'Doomed')];
+		await loadBoard(user);
+		vi.setSystemTime(Date.now() + cfg.cacheMs); // items stale: the next load goes to GitLab
+		let release!: () => void;
+		g.state.hold = new Promise((r) => (release = r));
+		const running = loadBoard(user); // reads the items as they are now
+		await vi.waitFor(() => expect(g.calls.BoardGroupWorkItems).toBe(2));
+		vi.setSystemTime(Date.now() + 1);
+		updateCachedItem(user, raw(1, 'New')); // saved from the board meanwhile
+		removeCachedItem(user, 'gid://gitlab/WorkItem/2');
+		release();
+		await running;
+		expect(await titles()).toEqual(['New']);
 	});
 });
