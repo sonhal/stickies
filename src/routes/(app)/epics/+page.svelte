@@ -5,7 +5,7 @@
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
 	import { keepShellParams } from '$lib/client/urlState';
-	import { closedKind, optionById, orderedOptions, personName } from '$lib/fields/registry';
+	import { closedKind, optionById, orderedOptions, personAvatar, personName } from '$lib/fields/registry';
 	import {
 		ASSIGNEE_ME,
 		ASSIGNEE_NONE,
@@ -227,7 +227,7 @@
 				<div class="gh" role="row">
 					<span role="cell">
 						{#if s.group === 'status'}<StatusIcon status={g.status ?? null} />{/if}
-						{#if s.group === 'assignee' && g.personId}<Avatar id={g.personId} name={g.label} size={18} />{/if}
+						{#if s.group === 'assignee' && g.personId}<Avatar id={g.personId} name={g.label} src={personAvatar(board.reg, g.personId)} size={18} />{/if}
 						<span class="gl">{g.label}</span>
 						<span class="gn">{g.rows.length}</span>
 					</span>
@@ -248,7 +248,7 @@
 					{/if}
 					{#if showAssignees}
 						<span role="cell" class="c-people people">
-							{#each x.assignees.slice(0, 3) as id (id)}<Avatar {id} name={personName(board.reg, id)} />{/each}
+							{#each x.assignees.slice(0, 3) as id (id)}<Avatar {id} name={personName(board.reg, id)} src={personAvatar(board.reg, id)} />{/each}
 							{#if x.assignees.length > 3}<span class="more">+{x.assignees.length - 3}</span>{/if}
 							{#if !x.assignees.length}<span class="none">—</span>{/if}
 						</span>

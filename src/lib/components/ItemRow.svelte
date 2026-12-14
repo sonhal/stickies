@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
-	import { closedKind, personName } from '$lib/fields/registry';
+	import { closedKind, personAvatar, personName } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { slotVar } from '$lib/colors';
 	import Avatar from './ui/Avatar.svelte';
@@ -40,7 +40,7 @@
 	</span>
 	<span class="who">
 		{#if assignees?.kind === 'people' && assignees.ids.length}
-			{#each assignees.ids.slice(0, 2) as id (id)}<Avatar {id} name={personName(board.reg, id)} />{/each}
+			{#each assignees.ids.slice(0, 2) as id (id)}<Avatar {id} name={personName(board.reg, id)} src={personAvatar(board.reg, id)} />{/each}
 		{:else}
 			<span class="nobody" title="Unassigned"></span>
 		{/if}

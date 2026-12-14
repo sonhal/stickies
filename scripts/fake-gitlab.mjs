@@ -50,6 +50,17 @@ for (const t of group.workItemTypes.nodes.filter((t) => t.name === 'Issue'))
 	for (const d of t.widgetDefinitions ?? [])
 		d.allowedStatuses?.push({ id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/32', name: 'Parked', color: '#8a6d3b', category: 'TO_DO' });
 const users = Object.fromEntries(group.groupMembers.nodes.map((m) => [m.user.id, m.user]));
+// Profile pictures: some members uploaded one (served below), the rest have none and show initials.
+const AVATAR_COLORS = { 101: '#3b7dd8', 104: '#3ba86b' };
+for (const u of Object.values(users)) {
+	const n = u.id.split('/').pop();
+	// Kim (103) has a picture that won't load (404 here): the board falls back to initials.
+	u.avatarUrl = AVATAR_COLORS[n] || n === '103' ? `${BASE}/uploads/-/system/user/avatar/${n}/avatar.svg` : null;
+}
+schema.currentUser.avatarUrl = users[schema.currentUser.id]?.avatarUrl ?? null;
+/** A stand-in "photo": a head and shoulders on a colored background. */
+const avatarSvg = (color) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${color}"/><circle cx="32" cy="25" r="12" fill="#fff" opacity=".9"/><path d="M10 64c2-14 11-20 22-20s20 6 22 20z" fill="#fff" opacity=".9"/></svg>`;
 const statuses = new Map();
 for (const t of group.workItemTypes.nodes)
 	for (const d of t.widgetDefinitions ?? []) for (const s of d.allowedStatuses ?? []) statuses.set(s.id, s);
@@ -451,6 +462,11 @@ const server = createServer(async (req, res) => {
 			return json(res, 200, { access_token: `fake-access-${Date.now()}`, refresh_token: `fake-refresh-${Date.now()}`, expires_in: 7200, created_at: Math.floor(Date.now() / 1000), scope: SCOPE, token_type: 'Bearer' });
 		}
 		if (url.pathname === '/oauth/revoke') return json(res, 200, {});
+		const avatar = /^\/uploads\/-\/system\/user\/avatar\/(\d+)\/avatar\.svg$/.exec(url.pathname);
+		if (avatar && AVATAR_COLORS[avatar[1]]) {
+			res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
+			return res.end(avatarSvg(AVATAR_COLORS[avatar[1]]));
+		}
 		if (url.pathname === '/api/v4/user') return json(res, 200, { id: 101, username: 'alex', name: 'Alex Example' });
 		if (url.pathname === '/api/v4/version') return json(res, 200, { version: '18.6.0-fake', revision: 'fake' });
 		if (url.pathname === '/api/v4/personal_access_tokens/self') return json(res, 200, { scopes: TOKEN_SCOPES });

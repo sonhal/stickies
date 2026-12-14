@@ -81,6 +81,16 @@ describe('normalizeComments', () => {
 		expect(more).toBe(true);
 	});
 
+	it("keeps the author's profile picture only when it is an http(s) URL", () => {
+		const author = (avatarUrl: string) => ({ id: 'gid://gitlab/User/7', username: 'kim', name: 'Kim', avatarUrl });
+		const { threads } = normalizeComments(
+			notesAnswer([
+				{ id: D1, notes: { nodes: [note(1, { author: author('https://gitlab.example.com/a.png') }), note(2, { author: author('data:image/png;base64,AAAA') })] } }
+			]).data
+		);
+		expect(threads[0].comments.map((c) => c.author?.avatarUrl)).toEqual(['https://gitlab.example.com/a.png', null]);
+	});
+
 	it('drops an author with a malformed id rather than trusting it', () => {
 		const { threads } = normalizeComments(notesAnswer([{ id: D1, notes: { nodes: [note(1, { author: { id: 'x', name: 'Mallory' } })] } }]).data);
 		expect(threads[0].comments[0].author).toBeNull();

@@ -40,6 +40,7 @@ interface RawUser {
 	id: string;
 	username: string;
 	name: string;
+	avatarUrl?: string | null;
 }
 interface RawLabel {
 	id: string;
@@ -256,7 +257,7 @@ export function normalizeWorkItem(raw: RawWorkItem, ctx: NormalizeContext): Work
 		if (typeof w.description === 'string') description = w.description;
 		if (w.assignees) {
 			const people = nodes(w.assignees);
-			for (const p of people) seen.people.set(p.id, { id: p.id, name: p.name, username: p.username });
+			for (const p of people) seen.people.set(p.id, pick(p));
 			values['native:assignees'] = { kind: 'people', ids: people.map((p) => p.id) };
 		}
 		if (w.labels) {
@@ -557,7 +558,7 @@ export function customFieldDef(cf: RawCustomFieldDef): FieldDef {
 	};
 }
 
-const pick = (u: RawUser): Person => ({ id: u.id, name: u.name, username: u.username });
+const pick = (u: RawUser): Person => ({ id: u.id, name: u.name, username: u.username, avatarUrl: safeUrl(u.avatarUrl) });
 
 /**
  * Add what the items know but the schema didn't list: statuses/labels/milestones only seen on

@@ -1,15 +1,17 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getUi } from '$lib/client/ui.svelte';
+	import { getBoard } from '$lib/client/board.svelte';
 	import type { ItemGroup } from '$lib/query/engine';
 	import type { FieldDef } from '$lib/fields/types';
-	import { optionById } from '$lib/fields/registry';
+	import { optionById, personAvatar } from '$lib/fields/registry';
 	import ItemRow from '../ItemRow.svelte';
 	import StatusIcon from '../ui/StatusIcon.svelte';
 	import Avatar from '../ui/Avatar.svelte';
 
 	let { groups, properties, oncreate }: { groups: ItemGroup[]; properties: FieldDef[]; oncreate?: (g: ItemGroup) => void } = $props();
 	const ui = getUi();
+	const board = getBoard();
 	const collapsed = new SvelteSet<string>();
 
 	$effect(() => {
@@ -40,7 +42,7 @@
 			</button>
 		{/if}
 		{#if statusOpt}<StatusIcon status={statusOpt} />
-		{:else if g.field?.kind === 'people' && g.value}<Avatar id={g.value} name={g.label} size={16} />
+		{:else if g.field?.kind === 'people' && g.value}<Avatar id={g.value} name={g.label} src={personAvatar(board.reg, g.value)} size={16} />
 		{:else if g.option?.color}<span class="dot" style="background: {g.option.color}"></span>{/if}
 		<span class="glabel">{g.label}</span>
 		<span class="count">{g.items.length}</span>

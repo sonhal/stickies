@@ -5,6 +5,11 @@ export class ConfigError extends Error {}
 
 export interface ServerConfig {
 	gitlabUrl: string;
+	/**
+	 * Origins the browser may load profile pictures from (added to the CSP's img-src): GitLab itself,
+	 * for uploaded avatars, and Gravatar, which GitLab's avatarUrl points to for everyone else.
+	 */
+	avatarOrigins: string[];
 	group: string;
 	labelFilter: string | undefined;
 	cacheMs: number;
@@ -33,6 +38,9 @@ export interface ServerConfig {
 	/** Writes per session per minute */
 	writeRatePerMinute: number;
 }
+
+/** Where GitLab's avatarUrl points for users without an uploaded picture (https and http setups). */
+const GRAVATAR_ORIGINS = ['https://secure.gravatar.com', 'https://www.gravatar.com'];
 
 let cached: ServerConfig | null = null;
 
@@ -101,6 +109,7 @@ export function serverConfig(): ServerConfig {
 
 	cached = {
 		gitlabUrl,
+		avatarOrigins: [parsed.origin, ...GRAVATAR_ORIGINS],
 		group,
 		labelFilter: env.GITLAB_LABEL_FILTER?.trim() || undefined,
 		cacheMs: Number.isFinite(cacheSeconds) && cacheSeconds >= 0 ? cacheSeconds * 1000 : 30_000,

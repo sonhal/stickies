@@ -150,6 +150,11 @@ export function canParent(reg: FieldRegistry, parentType: string, childType: str
 	return childTypesOf(reg, parentType).some((t) => norm(t) === norm(childType));
 }
 
+/** The person's GitLab profile picture, or null (the avatar then shows initials). */
+export function personAvatar(reg: FieldRegistry, id: string): string | null {
+	return reg.people.find((p) => p.id === id)?.avatarUrl ?? null;
+}
+
 export function personName(reg: FieldRegistry, id: string): string {
 	return reg.people.find((p) => p.id === id)?.name ?? 'Unknown user';
 }

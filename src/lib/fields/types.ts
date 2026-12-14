@@ -126,6 +126,8 @@ export interface Person {
 	id: string;
 	name: string;
 	username: string;
+	/** Profile picture as GitLab reports it (absolute http(s) URL), or absent: shown as initials */
+	avatarUrl?: string | null;
 }
 
 export interface ProjectRef {

@@ -2,6 +2,7 @@ import type { Handle } from '@sveltejs/kit';
 import { ConfigError, serverConfig } from '$lib/server/config';
 import { clearSession, readSession, redirectUri, writeSession } from '$lib/server/auth';
 import { OAuthError, refreshSession } from '$lib/server/oauth';
+import { withImgSources } from '$lib/server/csp';
 
 /** Paths reachable without a session. */
 const PUBLIC = ['/signin', '/auth/', '/kiosk/', '/favicon.svg'];
@@ -66,6 +67,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	const response = await resolve(event);
+	// Profile pictures come from GitLab (or Gravatar): see withImgSources.
+	const csp = response.headers.get('content-security-policy');
+	if (csp) response.headers.set('content-security-policy', withImgSources(csp, cfg.avatarOrigins));
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('Referrer-Policy', 'no-referrer');
 	response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');

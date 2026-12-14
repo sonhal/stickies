@@ -158,7 +158,7 @@
 
 {#snippet one(c: Comment)}
 	<div class="comment">
-		{#if c.author}<Avatar name={c.author.name} id={c.author.id} size={22} />{:else}<span class="anon" aria-hidden="true"></span>{/if}
+		{#if c.author}<Avatar name={c.author.name} id={c.author.id} src={c.author.avatarUrl} size={22} />{:else}<span class="anon" aria-hidden="true"></span>{/if}
 		<div class="content">
 			<div class="meta">
 				<strong>{c.author?.name ?? 'Unknown'}</strong>

@@ -45,6 +45,25 @@ step('sign in through OAuth', async (p) => {
 	await p.waitForSelector('nav[aria-label="Board navigation"]');
 });
 
+step('avatars: GitLab profile pictures load, initials otherwise and when a picture fails', async (p) => {
+	await open(p, '/v/active');
+	// The signed-in user (alex) has a picture: shown in the sidebar footer
+	await p.locator('.foot .avatar img').waitFor();
+	await p.waitForFunction(() => {
+		const imgs = [...document.querySelectorAll('.avatar img')];
+		return imgs.length > 0 && imgs.every((i) => i.complete);
+	});
+	const state = await p.$$eval('.avatar', (els) =>
+		els.map((e) => ({ name: e.getAttribute('title'), img: e.querySelector('img')?.naturalWidth ?? null, text: e.textContent }))
+	);
+	const of = (name) => state.filter((a) => a.name === name);
+	if (!of('Alex Example').length || of('Alex Example').some((a) => !a.img)) throw new Error('Alex should show a loaded picture');
+	// Sam has no picture; Kim's fails to load (404 in the fake): both show initials, no <img>
+	if (of('Sam Sample').some((a) => a.img !== null || a.text !== 'SS')) throw new Error('Sam should show initials');
+	if (of('Kim Lee').some((a) => a.img !== null || a.text !== 'KL')) throw new Error("Kim's broken picture should fall back to initials");
+	if (!of('Sam Sample').length || !of('Kim Lee').length) throw new Error('expected Sam and Kim on the Active view');
+});
+
 // Before any step changes statuses or moves notes: it reads the fake's seeded history
 step('matrix canvas: In progress notes carry a weekly tally from their GitLab activity; others none', async (p) => {
 	await open(p, '/p/priority-effort?sidebar=hidden');

@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
-	import { closedKind, optionById, personName } from '$lib/fields/registry';
+	import { closedKind, optionById, personAvatar, personName } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { groupItems, type EngineContext, type ItemGroup, type ViewResult } from '$lib/query/engine';
 	import { dropWrite } from '$lib/query/board';
@@ -205,7 +205,7 @@
 	>
 		<div class="top">
 			<span class="ref">{item.ref.replace(/^.*\//, '')}</span>
-			{#if a?.kind === 'people' && a.ids.length}<Avatar id={a.ids[0]} name={personName(board.reg, a.ids[0])} size={18} />{/if}
+			{#if a?.kind === 'people' && a.ids.length}<Avatar id={a.ids[0]} name={personName(board.reg, a.ids[0])} src={personAvatar(board.reg, a.ids[0])} size={18} />{/if}
 		</div>
 		<div class="title">
 			{#if colField?.key !== 'native:status'}<StatusIcon status={board.status(item)} size={13} />{/if}
@@ -251,7 +251,7 @@
 			{@const s = statusOf(col)}
 			<div class="head">
 				{#if s}<StatusIcon status={s} />
-				{:else if colField?.kind === 'people' && col.value}<Avatar id={col.value} name={col.label} size={16} />
+				{:else if colField?.kind === 'people' && col.value}<Avatar id={col.value} name={col.label} src={personAvatar(board.reg, col.value)} size={16} />
 				{:else if col.option?.color}<span class="dot" style="background: {col.option.color}"></span>{/if}
 				<span class="lbl">{col.label}</span>
 				<span class="n">{col.items.length}</span>

@@ -161,7 +161,7 @@ fragment BoardWorkItem on WorkItem {
   widgets {
     type
     ... on WorkItemWidgetDescription { description }
-    ... on WorkItemWidgetAssignees { assignees { nodes { id username name } } }
+    ... on WorkItemWidgetAssignees { assignees { nodes { id username name avatarUrl } } }
     ... on WorkItemWidgetLabels { labels { nodes { id title color } } }
     ... on WorkItemWidgetMilestone { milestone { id title dueDate } }
     ${c.iterations ? '... on WorkItemWidgetIteration { iteration { id title startDate dueDate iterationCadence { id title } } }' : ''}
@@ -285,7 +285,7 @@ export const SCHEMA_LISTS: SchemaList[] = [
 		name: 'groupMembers',
 		label: 'group members',
 		args: 'relations: [DIRECT, INHERITED, DESCENDANTS]',
-		nodes: 'user { id username name }',
+		nodes: 'user { id username name avatarUrl }',
 		enabled: () => true
 	}
 ];
@@ -308,7 +308,7 @@ function widgetDefinitions(c: Capabilities): string {
 export function schemaQuery(c: Capabilities): string {
 	return /* GraphQL */ `
 query BoardSchema($fullPath: ID!) {
-  currentUser { id username name }
+  currentUser { id username name avatarUrl }
   group(fullPath: $fullPath) {
     id
     fullPath
@@ -384,7 +384,7 @@ query BoardComments($id: WorkItemID!, $first: Int!) {
                 lastEditedAt
                 system
                 internal
-                author { id username name }
+                author { id username name avatarUrl }
                 userPermissions { adminNote }
               }
             }
@@ -526,7 +526,7 @@ mutation BoardCreateNote($input: CreateNoteInput!) {
       lastEditedAt
       system
       internal
-      author { id username name }
+      author { id username name avatarUrl }
       userPermissions { adminNote }
       discussion { id }
     }
@@ -545,7 +545,7 @@ mutation BoardUpdateNote($input: UpdateNoteInput!) {
       lastEditedAt
       system
       internal
-      author { id username name }
+      author { id username name avatarUrl }
       userPermissions { adminNote }
       discussion { id }
     }
