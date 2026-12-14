@@ -1,6 +1,4 @@
-import { serverConfig } from '$lib/server/config';
-import { guardWrite, writeLimiter } from '$lib/server/write/guard';
-import { reply } from '$lib/server/write/execute';
+import { writeRoute } from '$lib/server/write/respond';
 import { executeComment, executeDeleteComment, executeEditComment, readComments } from '$lib/server/write/comments';
 import type { RequestHandler } from './$types';
 
@@ -14,15 +12,6 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ locals, url }) => readComments(locals.session, url.searchParams.get('id') ?? '');
 
-const write =
-	(run: typeof executeComment): RequestHandler =>
-	async ({ request, locals, url }) => {
-		const cfg = serverConfig();
-		const g = await guardWrite(request, locals.session, url.origin, writeLimiter(cfg.writeRatePerMinute), cfg.kioskEdit);
-		if (!g.ok) return reply({ ok: false, error: g.error }, g.status);
-		return run(locals.session!, g.body);
-	};
-
-export const POST = write(executeComment);
-export const PATCH = write(executeEditComment);
-export const DELETE = write(executeDeleteComment);
+export const POST = writeRoute(executeComment, { kiosk: true });
+export const PATCH = writeRoute(executeEditComment, { kiosk: true });
+export const DELETE = writeRoute(executeDeleteComment, { kiosk: true });

@@ -21,7 +21,6 @@
  *
  * GitLab's REST labels API is used because GraphQL can't update or delete a label.
  */
-import { json } from '@sveltejs/kit';
 import * as v from 'valibot';
 import {
 	LABEL_COLOR,
@@ -35,10 +34,11 @@ import {
 import type { ProjectRef } from '$lib/fields/types';
 import type { Session } from '../session';
 import { serverConfig } from '../config';
-import { credentialFor, GitLabError, groupPath, rest, type Credential } from '../gitlab/client';
-import { invalidateSchemas, loadBoard } from '../gitlab/load';
+import { credentialFor, groupPath, rest, type Credential } from '../gitlab/client';
+import { invalidateSchemas } from '../gitlab/load';
 import type { ServerConfig } from '../config';
 import type { WriteError } from './validate';
+import { answer as respond, boardForWrite, guarded as guardedBy } from './respond';
 
 /** Pages of 100; a namespace with more labels than this is cut (and says so) */
 export const LABELS_PAGE = 100;
@@ -207,36 +207,22 @@ export function planLabelDelete(raw: unknown, namespaces: LabelNamespace[]): Lab
 
 // ---- Running them --------------------------------------------------------------------------------
 
-const headers = { 'cache-control': 'private, no-store' };
 export type LabelReply =
 	| { ok: true; namespaces: LabelNamespace[]; namespace: LabelNamespaceKey; labels: ManagedLabel[]; capped: boolean }
 	| { ok: true; label: ManagedLabel }
 	| { ok: true; deleted: number }
 	| { ok: false; error: string };
-const answer = (body: LabelReply, status = 200) => json(body, { status, headers });
+const answer = (body: LabelReply, status = 200) => respond(body, status);
 
 const KIOSK_REFUSED = 'Labels can only be managed when you are signed in with your own GitLab account.';
 
-function gitlabFailure(err: GitLabError) {
-	const status = [400, 401, 403, 404, 409, 422, 429].includes(err.status) ? (err.status === 409 ? 422 : err.status) : 502;
-	const error = err.status === 401 ? 'GitLab no longer accepts your sign-in. Please sign in again.' : err.message;
-	return answer({ ok: false, error }, status);
-}
-
-async function guarded(run: () => Promise<Response>) {
-	try {
-		return await run();
-	} catch (err) {
-		if (err instanceof GitLabError) return gitlabFailure(err);
-		console.error('[labels]', err);
-		return answer({ ok: false, error: 'Unexpected error while working on labels.' }, 500);
-	}
-}
+const guarded = (run: () => Promise<Response>) => guardedBy('[labels]', 'Unexpected error while working on labels.', run);
 
 /** The viewer's namespaces: the group's path resolved with their token, and their board's projects. */
 async function namespacesFor(session: Session): Promise<{ namespaces: LabelNamespace[]; cfg: ServerConfig; cred: Credential } | { error: Response }> {
-	const board = await loadBoard(session);
-	if (board.problem && !board.stale) return { error: answer({ ok: false, error: board.problem.message }, 503) };
+	const b = await boardForWrite(session);
+	if (b.error) return b;
+	const board = b.board;
 	const cfg = serverConfig();
 	const cred = credentialFor(session, cfg);
 	const group = await groupPath(cfg, cred);

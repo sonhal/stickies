@@ -1,12 +1,10 @@
-import { json } from '@sveltejs/kit';
 import { loadBoard } from '$lib/server/gitlab/load';
 import { progressSince } from '$lib/server/gitlab/progress';
 import { statusOption } from '$lib/fields/registry';
+import { answer, ITEM_ID, refuse } from '$lib/server/write/respond';
 import type { RequestHandler } from './$types';
 
-const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
 const IDS_MAX = 80;
-const headers = { 'cache-control': 'private, no-store' };
 
 /**
  * GET ?ids=<gid>,<gid>… → { ok, since: { [id]: ISO | null } }: since when each item has been in an
@@ -15,9 +13,9 @@ const headers = { 'cache-control': 'private, no-store' };
  */
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const session = locals.session;
-	if (!session) return json({ ok: false, error: 'Not signed in' }, { status: 401, headers });
+	if (!session) return refuse('Not signed in', 401);
 	const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
-	if (ids.length > IDS_MAX || !ids.every((i) => ITEM_ID.test(i))) return json({ ok: false, error: 'Invalid request' }, { status: 400, headers });
+	if (ids.length > IDS_MAX || !ids.every((i) => ITEM_ID.test(i))) return refuse('Invalid request', 400);
 
 	const board = await loadBoard(session);
 	const statusField = board.registry.fields.find((f) => f.key === 'native:status');
@@ -28,5 +26,5 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		return item && st?.category === 'inProgress' ? [{ id, statusId: st.id }] : [];
 	});
 	const since = statusField?.options ? await progressSince(session, wanted, statusField.options) : {};
-	return json({ ok: true, since }, { headers });
+	return answer({ ok: true, since });
 };

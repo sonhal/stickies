@@ -18,7 +18,10 @@ export const TEXT_MAX = 1024;
 /** GitLab allows ~1 MB; the board edits descriptions up to this size and sends longer ones to GitLab. */
 export const DESCRIPTION_MAX = 100_000;
 
-const ItemId = v.pipe(v.string(), v.maxLength(120), v.regex(/^gid:\/\/gitlab\/WorkItem\/\d+$/));
+/** A work item's global id, as the browser sends it: gid://gitlab/WorkItem/123 */
+export const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
+export const ItemIdSchema = v.pipe(v.string(), v.maxLength(120), v.regex(ITEM_ID));
+const ItemId = ItemIdSchema;
 const FieldName = v.pipe(v.string(), v.maxLength(80), v.regex(/^(title|description|native:[A-Za-z]+|custom:\d+)$/));
 const Value = v.union([
 	v.null(),

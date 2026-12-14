@@ -15,7 +15,6 @@
  * internal notes, so it can't touch one). Whether the viewer may edit or
  * delete a note is GitLab's decision (normally the author or a maintainer).
  */
-import { json } from '@sveltejs/kit';
 import * as v from 'valibot';
 import { COMMENT_MAX, type Comment, type CommentThread } from '$lib/comments';
 import type { WorkItem } from '$lib/fields/types';
@@ -27,8 +26,8 @@ import { friendlyMutationError, PERMISSION } from '../gitlab/mutations';
 import { COMMENT_THREADS_MAX, COMMENTS_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation } from '../gitlab/queries';
 import { avatarUrl } from '../gitlab/normalize';
 import { neutralizeQuickActions, type WriteError } from './validate';
+import { answer as respond, boardForWrite, gitlabFailure, guarded as guardedBy, ITEM_ID, ItemIdSchema, NOT_ON_BOARD, refuse } from './respond';
 
-const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
 const NOTE_ID = /^gid:\/\/gitlab\/(?:[A-Za-z]+::)*[A-Za-z]*Note\/\d+$/;
 const DISCUSSION_ID = /^gid:\/\/gitlab\/Discussion\/[0-9a-f]{1,64}$/;
 const USER_ID = /^gid:\/\/gitlab\/User\/\d+$/;
@@ -118,7 +117,7 @@ export async function fetchComments(session: Session, itemId: string): Promise<{
 
 // ---- Planning writes (pure; unit-tested) ---------------------------------------------------------
 
-const ItemId = v.pipe(v.string(), v.maxLength(120), v.regex(ITEM_ID));
+const ItemId = ItemIdSchema;
 const NoteId = v.pipe(v.string(), v.maxLength(160), v.regex(NOTE_ID));
 const Body = v.pipe(v.string(), v.maxLength(COMMENT_MAX * 2));
 
@@ -150,7 +149,7 @@ export interface DeletePlan {
 }
 
 const invalid: WriteError = { ok: false, status: 400, error: 'Invalid request' };
-const offBoard: WriteError = { ok: false, status: 404, error: 'That item is not on your board (it may have been moved or you lost access)' };
+const offBoard: WriteError = { ok: false, status: 404, error: NOT_ON_BOARD };
 
 /** A comment's text: trimmed, not empty, not too long, quick actions neutralized. */
 function cleanBody(body: string): { ok: true; text: string } | WriteError {
@@ -196,23 +195,11 @@ export function planDeleteComment(raw: unknown, items: WorkItem[]): DeletePlan |
 
 // ---- Running them --------------------------------------------------------------------------------
 
-const headers = { 'cache-control': 'private, no-store' };
 type CommentReply =
 	| { ok: true; comment: Comment; discussionId: string }
 	| { ok: true; deleted: string }
 	| { ok: false; error: string };
-const answer = (body: CommentReply, status = 200) => json(body, { status, headers });
-
-function gitlabFailure(err: GitLabError) {
-	const status = err.status === 401 ? 401 : err.status === 403 ? 403 : err.status === 404 ? 404 : 502;
-	const error =
-		err.status === 401
-			? 'GitLab no longer accepts your sign-in. Please sign in again.'
-			: err.status === 403
-				? "You don't have permission to do that in GitLab."
-				: err.message;
-	return answer({ ok: false, error }, status);
-}
+const answer = (body: CommentReply, status = 200) => respond(body, status);
 
 function rejected(kind: string, own: string[], topLevel: string[]) {
 	const errors = own.length ? own : topLevel.length ? topLevel : ['no answer from GitLab'];
@@ -237,30 +224,18 @@ function noteAnswer(kind: string, payload: NotePayload | null | undefined, topLe
 	return answer({ ok: true, comment: note, discussionId });
 }
 
-async function boardFor(session: Session) {
-	const board = await loadBoard(session);
-	return board.problem && !board.stale ? { error: answer({ ok: false, error: board.problem.message }, 503) } : { board };
-}
-
-async function guarded(session: Session, run: () => Promise<Response>) {
-	try {
-		return await run();
-	} catch (err) {
-		if (err instanceof GitLabError) return gitlabFailure(err);
-		console.error('[comment]', err);
-		return answer({ ok: false, error: 'Unexpected error while saving the comment.' }, 500);
-	}
-}
+const guarded = (run: () => Promise<Response>) =>
+	guardedBy('[comment]', 'Unexpected error while saving the comment.', run, "You don't have permission to do that in GitLab.");
 
 const ownsNote = (threads: CommentThread[], noteId: string) => threads.some((t) => t.comments.some((c) => c.id === noteId));
 
 export async function executeComment(session: Session, body: unknown) {
-	const b = await boardFor(session);
+	const b = await boardForWrite(session);
 	if (b.error) return b.error;
 	const plan = planComment(body, b.board.items);
 	if (!plan.ok) return answer({ ok: false, error: plan.error }, plan.status);
 	const cfg = serverConfig();
-	return guarded(session, async () => {
+	return guarded(async () => {
 		if (plan.discussionId) {
 			// A reply only goes into one of this item's own discussions
 			const { threads } = await fetchComments(session, plan.item.id);
@@ -274,12 +249,12 @@ export async function executeComment(session: Session, body: unknown) {
 }
 
 export async function executeEditComment(session: Session, body: unknown) {
-	const b = await boardFor(session);
+	const b = await boardForWrite(session);
 	if (b.error) return b.error;
 	const plan = planEdit(body, b.board.items);
 	if (!plan.ok) return answer({ ok: false, error: plan.error }, plan.status);
 	const cfg = serverConfig();
-	return guarded(session, async () => {
+	return guarded(async () => {
 		if (!ownsNote((await fetchComments(session, plan.item.id)).threads, plan.noteId)) return notOnItem();
 		const { data, errors } = await graphql<{ updateNote?: NotePayload | null }>(cfg, credentialFor(session, cfg), updateNoteMutation, { input: plan.input });
 		return noteAnswer('edit', data.updateNote, errors);
@@ -287,12 +262,12 @@ export async function executeEditComment(session: Session, body: unknown) {
 }
 
 export async function executeDeleteComment(session: Session, body: unknown) {
-	const b = await boardFor(session);
+	const b = await boardForWrite(session);
 	if (b.error) return b.error;
 	const plan = planDeleteComment(body, b.board.items);
 	if (!plan.ok) return answer({ ok: false, error: plan.error }, plan.status);
 	const cfg = serverConfig();
-	return guarded(session, async () => {
+	return guarded(async () => {
 		if (!ownsNote((await fetchComments(session, plan.item.id)).threads, plan.noteId)) return notOnItem();
 		const { data, errors } = await graphql<{ destroyNote?: { errors?: (string | null)[] | null } | null }>(
 			cfg,
@@ -309,16 +284,16 @@ export async function executeDeleteComment(session: Session, body: unknown) {
 
 /** GET: the item's comments. Signed-in users and the kiosk (no internal notes). */
 export async function readComments(session: Session | null, id: string) {
-	if (!session) return json({ ok: false, error: 'Not signed in' }, { status: 401, headers });
-	if (!ITEM_ID.test(id)) return json({ ok: false, error: 'Invalid request' }, { status: 400, headers });
+	if (!session) return refuse('Not signed in', 401);
+	if (!ITEM_ID.test(id)) return refuse('Invalid request', 400);
 	const board = await loadBoard(session);
-	if (!board.items.some((i) => i.id === id)) return json({ ok: false, error: offBoard.error }, { status: 404, headers });
+	if (!board.items.some((i) => i.id === id)) return refuse(NOT_ON_BOARD, 404);
 	try {
 		const { threads, more } = await fetchComments(session, id);
-		return json({ ok: true, threads, more }, { headers });
+		return respond({ ok: true, threads, more });
 	} catch (err) {
-		if (err instanceof GitLabError) return gitlabFailure(err);
+		if (err instanceof GitLabError) return gitlabFailure(err, "You don't have permission to do that in GitLab.");
 		console.error('[comments]', err);
-		return json({ ok: false, error: 'Unexpected error while loading the comments.' }, { status: 500, headers });
+		return refuse('Unexpected error while loading the comments.', 500);
 	}
 }
