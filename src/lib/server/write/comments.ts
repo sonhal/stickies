@@ -25,7 +25,7 @@ import { credentialFor, GitLabError, graphql } from '../gitlab/client';
 import { loadBoard } from '../gitlab/load';
 import { friendlyMutationError, PERMISSION } from '../gitlab/mutations';
 import { COMMENT_THREADS_MAX, COMMENTS_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation } from '../gitlab/queries';
-import { safeUrl } from '../gitlab/normalize';
+import { avatarUrl } from '../gitlab/normalize';
 import { neutralizeQuickActions, type WriteError } from './validate';
 
 const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
@@ -63,7 +63,7 @@ const str = (s: unknown, max: number) => (typeof s === 'string' ? s.slice(0, max
 const time = (s: unknown) => (typeof s === 'string' && !Number.isNaN(Date.parse(s)) ? s : null);
 
 /** One GitLab note → a Comment, or null for a system note or anything malformed. */
-export function normalizeNote(n: RawNote | null | undefined): Comment | null {
+export function normalizeNote(n: RawNote | null | undefined, gitlabUrl: string): Comment | null {
 	if (!n || n.system || typeof n.id !== 'string' || !NOTE_ID.test(n.id) || typeof n.body !== 'string') return null;
 	const a = n.author;
 	const author =
@@ -72,7 +72,7 @@ export function normalizeNote(n: RawNote | null | undefined): Comment | null {
 					id: a.id,
 					name: str(a.name, 200) || str(a.username, 100) || 'Unknown',
 					username: str(a.username, 100),
-					avatarUrl: safeUrl(a.avatarUrl)
+					avatarUrl: avatarUrl(a.avatarUrl, gitlabUrl)
 				}
 			: null;
 	const createdAt = time(n.createdAt) ?? '';
@@ -93,13 +93,13 @@ export function normalizeNote(n: RawNote | null | undefined): Comment | null {
  * GitLab's answer → threads, oldest first, without system notes or empty threads.
  * `includeInternal: false` (the kiosk) also leaves out internal notes.
  */
-export function normalizeComments(data: RawComments, includeInternal = true): { threads: CommentThread[]; more: boolean } {
+export function normalizeComments(data: RawComments, gitlabUrl: string, includeInternal = true): { threads: CommentThread[]; more: boolean } {
 	const widget = (data.workItem?.widgets ?? []).find((w) => w && w.discussions);
 	const threads: CommentThread[] = [];
 	for (const d of widget?.discussions?.nodes ?? []) {
 		if (!d || typeof d.id !== 'string' || !DISCUSSION_ID.test(d.id)) continue;
 		const comments = (d.notes?.nodes ?? [])
-			.map(normalizeNote)
+			.map((n) => normalizeNote(n, gitlabUrl))
 			.filter((c): c is Comment => !!c && (includeInternal || !c.internal));
 		comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 		if (comments.length) threads.push({ id: d.id, comments });
@@ -113,7 +113,7 @@ export async function fetchComments(session: Session, itemId: string): Promise<{
 	const cfg = serverConfig();
 	const { data } = await graphql<RawComments>(cfg, credentialFor(session, cfg), COMMENTS_QUERY, { id: itemId, first: COMMENT_THREADS_MAX });
 	if (!data.workItem) throw new GitLabError('That item no longer exists in GitLab, or you lost access.', 404);
-	return normalizeComments(data, session.kind === 'user');
+	return normalizeComments(data, cfg.gitlabUrl, session.kind === 'user');
 }
 
 // ---- Planning writes (pure; unit-tested) ---------------------------------------------------------
@@ -231,7 +231,7 @@ interface NotePayload {
 /** A createNote / updateNote answer → the reply for the browser. */
 function noteAnswer(kind: string, payload: NotePayload | null | undefined, topLevel: string[]) {
 	const own = (payload?.errors ?? []).filter((e): e is string => !!e);
-	const note = normalizeNote(payload?.note);
+	const note = normalizeNote(payload?.note, serverConfig().gitlabUrl);
 	const discussionId = payload?.note?.discussion?.id;
 	if (own.length || !note || typeof discussionId !== 'string' || !DISCUSSION_ID.test(discussionId)) return rejected(kind, own, topLevel);
 	return answer({ ok: true, comment: note, discussionId });

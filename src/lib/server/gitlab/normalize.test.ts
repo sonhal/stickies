@@ -17,11 +17,12 @@ import {
 } from './normalize';
 import { parseCapabilities, workItemFragment, schemaQuery, ALL_CAPABILITIES } from './queries';
 
-const reg = normalizeSchema(schema as RawSchema, { iterations: true });
+const GL = 'https://gitlab.example.com';
+const reg = normalizeSchema(schema as RawSchema, { iterations: true, gitlabUrl: GL });
 const projectPaths = new Set(reg.projects.map((p) => p.fullPath));
 const seen = emptySeen();
 const rawItems = [...open.group.workItems.nodes, ...closed.group.workItems.nodes] as unknown as RawWorkItem[];
-const items = rawItems.map((r) => normalizeWorkItem(r, { projectPaths, seen }));
+const items = rawItems.map((r) => normalizeWorkItem(r, { projectPaths, gitlabUrl: GL, seen }));
 const byId = Object.fromEntries(items.map((i) => [i.id, i]));
 const merged = mergeSeen(reg, seen, items);
 const field = (key: string) => merged.fields.find((f) => f.key === key)!;
@@ -123,21 +124,28 @@ describe('normalizeSchema', () => {
 				currentUser: { id: 'gid://gitlab/User/1', username: 'u1', name: 'U 1', avatarUrl: 'https://gitlab.example.com/uploads/-/system/user/avatar/1/a.png' },
 				group: {
 					groupMembers: {
-						nodes: [user(2, 'https://secure.gravatar.com/avatar/abc?s=80&d=identicon'), user(3, 'javascript:alert(1)'), user(4, null)]
+						nodes: [
+							user(2, 'https://secure.gravatar.com/avatar/abc?s=80&d=identicon'),
+							user(3, 'javascript:alert(1)'),
+							user(4, null),
+							user(5, '/uploads/-/system/user/avatar/5/avatar.png')
+						]
 					}
 				}
 			} as RawSchema,
-			{ iterations: false }
+			{ iterations: false, gitlabUrl: GL }
 		);
 		const avatar = (n: number) => r.people.find((p) => p.id === `gid://gitlab/User/${n}`)?.avatarUrl;
 		expect(avatar(1)).toBe('https://gitlab.example.com/uploads/-/system/user/avatar/1/a.png');
 		expect(avatar(2)).toBe('https://secure.gravatar.com/avatar/abc?s=80&d=identicon');
 		expect(avatar(3)).toBeNull();
 		expect(avatar(4)).toBeNull();
+		// GraphQL gives uploaded avatars as a path relative to the instance
+		expect(avatar(5)).toBe('https://gitlab.example.com/uploads/-/system/user/avatar/5/avatar.png');
 	});
 
 	it('survives an empty response', () => {
-		const r = normalizeSchema({}, { iterations: false });
+		const r = normalizeSchema({}, { iterations: false, gitlabUrl: GL });
 		expect(r.warnings.length).toBe(1);
 		expect(r.fields.some((f) => f.key === 'native:iteration')).toBe(false);
 	});
@@ -185,7 +193,7 @@ describe('normalizeWorkItem', () => {
 		expect(byId['gid://gitlab/WorkItem/900'].canDelete).toBe(false);
 		expect(byId['gid://gitlab/WorkItem/1002'].canDelete).toBe(false); // no userPermissions in the response
 		const base = rawItems[0];
-		const odd = (userPermissions: unknown) => normalizeWorkItem({ ...base, userPermissions } as RawWorkItem, { projectPaths }).canDelete;
+		const odd = (userPermissions: unknown) => normalizeWorkItem({ ...base, userPermissions } as RawWorkItem, { projectPaths, gitlabUrl: GL }).canDelete;
 		expect(odd(null)).toBe(false);
 		expect(odd({})).toBe(false);
 		expect(odd({ deleteWorkItem: 'true' })).toBe(false);
@@ -234,7 +242,7 @@ describe('mergeSeen', () => {
 				widgets: [{ type: 'HIERARCHY', parent: { id: `gid://gitlab/WorkItem/${id}`, title, state } }]
 			}) as unknown as RawWorkItem;
 		const kids = [parentOf('999', 'Old closed epic', 'CLOSED'), parentOf('999', 'Old closed epic', 'CLOSED'), parentOf('998', null, 'OPEN')].map(
-			(r) => normalizeWorkItem(r, { projectPaths, seen: s2 })
+			(r) => normalizeWorkItem(r, { projectPaths, gitlabUrl: GL, seen: s2 })
 		);
 		const opts = mergeSeen(reg, s2, kids).fields.find((f) => f.key === 'native:parent')!.options!;
 		expect(opts.map((o) => [o.id, o.label])).toEqual([
@@ -257,7 +265,7 @@ describe('mergeSeen', () => {
 					updatedAt: '2026-11-01T00:00:00Z',
 					widgets: [{ type: 'HIERARCHY', parent }]
 				} as unknown as RawWorkItem,
-				{ projectPaths, seen: s3 }
+				{ projectPaths, gitlabUrl: GL, seen: s3 }
 			);
 		const kids = [
 			child({ id: 'gid://gitlab/WorkItem/999', title: 'Old closed epic', state: 'CLOSED', workItemType: { name: 'Epic' } }),

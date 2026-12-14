@@ -17,14 +17,14 @@ const read = (f: string) => (dir && existsSync(join(dir, f)) ? JSON.parse(readFi
 describe.skipIf(!dir)('live fixtures from scripts/introspect.ts', () => {
 	it('normalizes without losing items', () => {
 		const caps = parseCapabilities(read('capabilities.json'));
-		const reg = normalizeSchema((read('schema.json') ?? {}) as RawSchema, { iterations: caps.iterations });
+		const reg = normalizeSchema((read('schema.json') ?? {}) as RawSchema, { iterations: caps.iterations, gitlabUrl: 'https://gitlab.example.com' });
 		const seen = emptySeen();
 		const projectPaths = new Set(reg.projects.map((p) => p.fullPath));
 		const raw: RawWorkItem[] = [
 			...(read('workItems.open.json')?.group?.workItems?.nodes ?? []),
 			...(read('workItems.closed.json')?.group?.workItems?.nodes ?? [])
 		];
-		const items = raw.map((r) => normalizeWorkItem(r, { projectPaths, seen }));
+		const items = raw.map((r) => normalizeWorkItem(r, { projectPaths, gitlabUrl: 'https://gitlab.example.com', seen }));
 		const merged = mergeSeen(reg, seen, items);
 		expect(items.length).toBe(raw.length);
 
