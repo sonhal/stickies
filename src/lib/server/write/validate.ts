@@ -280,13 +280,16 @@ export { labelScope };
  * (`\/move`) stops GitLab from running it, and Markdown still displays it as `/move`.
  * Code is left alone: GitLab doesn't run quick actions in code, and inside a code block the
  * backslash would show. That covers fenced blocks (``` or ~~~) and lines indented 4+ spaces.
+ * GitLab finds quick actions with a CommonMark parser, so a line only opens a fence when CommonMark
+ * says so: a backtick fence whose info string has a backtick (``` a`b) is ordinary paragraph text,
+ * and the lines after it are escaped like any other.
  */
 export function neutralizeQuickActions(text: string): string {
 	let fence: { char: string; len: number } | null = null;
 	return text
 		.split(/(?<=\n)/)
 		.map((line) => {
-			const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+			const m = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line);
 			if (fence) {
 				// A fence closes on a line of the same character, at least as long, with nothing after it
 				if (m && m[1][0] === fence.char && m[1].length >= fence.len && /^ {0,3}[`~]+[ \t]*\r?\n?$/.test(line)) fence = null;

@@ -201,6 +201,12 @@ describe('neutralizeQuickActions', () => {
 	it('a fence that is never closed covers the rest of the text, as in Markdown', () => {
 		expect(neutralizeQuickActions('```\n/a\n/b')).toBe('```\n/a\n/b');
 	});
+
+	it("doesn't take a backtick line with a backtick in its info string for a fence (CommonMark: it's a paragraph)", () => {
+		expect(neutralizeQuickActions('``` a`b\n/move other/project\n```\n')).toBe('``` a`b\n\\/move other/project\n```\n');
+		// A tilde fence may have backticks in its info string
+		expect(neutralizeQuickActions('~~~ a`b\n/usr/bin\n~~~\n')).toBe('~~~ a`b\n/usr/bin\n~~~\n');
+	});
 });
 
 describe('planUpdate: description', () => {
