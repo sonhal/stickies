@@ -12,7 +12,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildSchema, parse, validate } from 'graphql';
-import { ALL_CAPABILITIES, COMMENTS_QUERY, STATUS_HISTORY_ASC_QUERY, STATUS_HISTORY_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
+import {
+	ALL_CAPABILITIES,
+	COMMENTS_QUERY,
+	wrappedGroupWorkItemsQuery,
+	wrappedMergeRequestsQuery,
+	wrappedProjectWorkItemsQuery,
+	type WrappedCapabilities, STATUS_HISTORY_ASC_QUERY, STATUS_HISTORY_QUERY, createNoteMutation, destroyNoteMutation, updateNoteMutation, workItemFragment } from './queries';
 
 const SDL = /* GraphQL */ `
 	scalar Time
@@ -154,5 +160,50 @@ describe('comments query and mutation against a GitLab-shaped schema', () => {
 		['destroyNote', destroyNoteMutation]
 	])('the %s mutation is valid', (_name, doc) => {
 		expect(validate(commentsSchema, parse(doc)).map((e) => e.message)).toEqual([]);
+	});
+});
+
+describe('/wrapped queries against a GitLab-shaped schema', () => {
+	// The extra parts the year in review reads, per GitLab's GraphQL reference
+	const wrappedSchema = buildSchema(
+		SDL.replace('userPermissions: WorkItemPermissions!\n\t}', 'userPermissions: WorkItemPermissions!\n\t\tauthor: UserCore\n\t\tclosedBy: UserCore\n\t\tuserDiscussionsCount: Int!\n\t}')
+			.replace('type Query { workItem(id: ID!): WorkItem }', 'type Query { workItem(id: ID!): WorkItem group(fullPath: ID!): Group project(fullPath: ID!): Project }') +
+			/* GraphQL */ `
+	enum IssueType { EPIC ISSUE TASK }
+	enum WorkItemSort { UPDATED_DESC }
+	enum MergeRequestState { opened closed merged locked all }
+	type WorkItemConnection { pageInfo: PageInfo! nodes: [WorkItem] }
+	type Group {
+		workItems(includeDescendants: Boolean, state: IssuableState, types: [IssueType!], sort: WorkItemSort, first: Int, after: String): WorkItemConnection
+		mergeRequests(includeSubgroups: Boolean, state: MergeRequestState, mergedAfter: Time, mergedBefore: Time, first: Int, after: String): MergeRequestConnection
+	}
+	type Project { workItems(state: IssuableState, types: [IssueType!], sort: WorkItemSort, first: Int, after: String): WorkItemConnection }
+	type AwardEmoji { name: String! emoji: String unicode: String! }
+	type AwardEmojiConnection { nodes: [AwardEmoji] }
+	type WorkItemWidgetAwardEmoji implements WorkItemWidget { type: WorkItemWidgetType upvotes: Int! downvotes: Int! awardEmoji(first: Int, after: String): AwardEmojiConnection }
+	type WorkItemWidgetTimeTracking implements WorkItemWidget { type: WorkItemWidgetType timeEstimate: Int totalTimeSpent: Int }
+	type WorkItemWidgetDevelopment implements WorkItemWidget { type: WorkItemWidgetType closingMergeRequestsCount: Int! }
+	type WorkItemWidgetLinkedItems implements WorkItemWidget { type: WorkItemWidgetType blocked: Boolean blockedByCount: Int blockingCount: Int }
+	type MergeRequestAuthor { id: ID! username: String! name: String! avatarUrl: String }
+	type DiffStatsSummary { additions: Int! deletions: Int! changes: Int! fileCount: Int! }
+	type MergeRequest { mergedAt: Time author: MergeRequestAuthor diffStatsSummary: DiffStatsSummary }
+	type MergeRequestConnection { count(limit: Int): Int! totalTimeToMerge: Float pageInfo: PageInfo! nodes: [MergeRequest] }
+`
+	);
+	const on: WrappedCapabilities = { author: true, closedBy: true, discussions: true, awardEmoji: true, timeTracking: true, closingMrs: true, blocking: true, timeToMerge: true };
+	const off = Object.fromEntries(Object.keys(on).map((k) => [k, false])) as unknown as WrappedCapabilities;
+	const offCaps = Object.fromEntries(Object.keys(ALL_CAPABILITIES).map((k) => [k, false])) as unknown as typeof ALL_CAPABILITIES;
+	const check = (doc: string) => validate(wrappedSchema, parse(doc)).map((e) => e.message);
+
+	it.each([
+		['every part on', ALL_CAPABILITIES, on],
+		['every part off', offCaps, off]
+	])('the item queries are valid with %s', (_name, c, w) => {
+		expect(check(wrappedGroupWorkItemsQuery(c, w))).toEqual([]);
+		expect(check(wrappedProjectWorkItemsQuery(c, w))).toEqual([]);
+	});
+	it('the merge request query is valid', () => {
+		expect(check(wrappedMergeRequestsQuery(on))).toEqual([]);
+		expect(check(wrappedMergeRequestsQuery(off))).toEqual([]);
 	});
 });

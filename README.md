@@ -175,6 +175,9 @@ node scripts/fake-gitlab.mjs &                     # http://localhost:4010
 
 `FAKE_GITLAB_EXTRA=60 node scripts/fake-gitlab.mjs` adds 60 generic issues (spread over every priority,
 effort, weight and status), to see how views and matrices look with real volume.
+`FAKE_GITLAB_YEAR=1` adds a year of history (closed and canceled issues, two landed epics, merged merge
+requests, reactions and comments) for the team's year in review at `/wrapped`. Nothing in the board links
+there; it's an easter egg. `/wrapped/2025` shows an earlier year.
 
 ## Environment variables
 

@@ -559,3 +559,143 @@ mutation BoardDestroyNote($input: DestroyNoteInput!) {
     errors
   }
 }`;
+
+// ---- /wrapped: a year in review -------------------------------------------------------------------
+// A lighter item query than the board's (no descriptions or custom fields), plus the parts of the
+// API that only the year in review reads. Field names from GitLab's GraphQL reference (WorkItem,
+// WorkItemWidgetAwardEmoji, WorkItemWidgetTimeTracking, WorkItemWidgetDevelopment,
+// WorkItemWidgetLinkedItems, Group.mergeRequests, MergeRequestConnection, DiffStatsSummary).
+
+/** Which of the year-in-review extras this GitLab has. Each is left out of the query when missing. */
+export interface WrappedCapabilities {
+	/** WorkItem.author */
+	author: boolean;
+	/** WorkItem.closedBy */
+	closedBy: boolean;
+	/** WorkItem.userDiscussionsCount */
+	discussions: boolean;
+	awardEmoji: boolean;
+	timeTracking: boolean;
+	/** WorkItemWidgetDevelopment.closingMergeRequestsCount */
+	closingMrs: boolean;
+	/** WorkItemWidgetLinkedItems.blockingCount */
+	blocking: boolean;
+	/** MergeRequestConnection.totalTimeToMerge */
+	timeToMerge: boolean;
+}
+
+export const WRAPPED_CAPABILITIES = /* GraphQL */ `
+query WrappedCapabilities {
+  workItem: __type(name: "WorkItem") { fields { name } }
+  awardEmoji: __type(name: "WorkItemWidgetAwardEmoji") { name }
+  timeTracking: __type(name: "WorkItemWidgetTimeTracking") { fields { name } }
+  development: __type(name: "WorkItemWidgetDevelopment") { fields { name } }
+  linkedItems: __type(name: "WorkItemWidgetLinkedItems") { fields { name } }
+  mergeRequests: __type(name: "MergeRequestConnection") { fields { name } }
+}`;
+
+type TypeFields = { name?: string; fields?: { name: string }[] | null } | null | undefined;
+
+export function parseWrappedCapabilities(raw: unknown): WrappedCapabilities {
+	// Like parseCapabilities: GitLab may answer an introspection query with its whole cached schema.
+	const types = (raw as { __schema?: { types?: unknown } } | null)?.__schema?.types;
+	const byName = new Map<string, TypeFields>();
+	if (Array.isArray(types)) for (const t of types) if (t && typeof t.name === 'string') byName.set(t.name, t);
+	const r = (Array.isArray(types)
+		? {
+				workItem: byName.get('WorkItem'),
+				awardEmoji: byName.get('WorkItemWidgetAwardEmoji'),
+				timeTracking: byName.get('WorkItemWidgetTimeTracking'),
+				development: byName.get('WorkItemWidgetDevelopment'),
+				linkedItems: byName.get('WorkItemWidgetLinkedItems'),
+				mergeRequests: byName.get('MergeRequestConnection')
+			}
+		: (raw ?? {})) as Record<string, TypeFields>;
+	const has = (t: TypeFields, n: string) => !!t?.fields?.some((f) => f.name === n);
+	return {
+		author: has(r.workItem, 'author'),
+		closedBy: has(r.workItem, 'closedBy'),
+		discussions: has(r.workItem, 'userDiscussionsCount'),
+		awardEmoji: !!r.awardEmoji,
+		timeTracking: has(r.timeTracking, 'totalTimeSpent'),
+		closingMrs: has(r.development, 'closingMergeRequestsCount'),
+		blocking: has(r.linkedItems, 'blockingCount'),
+		timeToMerge: has(r.mergeRequests, 'totalTimeToMerge')
+	};
+}
+
+function wrappedFragment(c: Capabilities, w: WrappedCapabilities): string {
+	return /* GraphQL */ `
+fragment WrappedWorkItem on WorkItem {
+  id
+  title
+  state
+  createdAt
+  updatedAt
+  closedAt
+  webUrl
+  reference(full: true)
+  workItemType { name }
+  namespace { fullPath name }
+  ${w.author ? 'author { id username name avatarUrl }' : ''}
+  ${w.closedBy ? 'closedBy { id username name avatarUrl }' : ''}
+  ${w.discussions ? 'userDiscussionsCount' : ''}
+  widgets {
+    type
+    ... on WorkItemWidgetAssignees { assignees { nodes { id username name avatarUrl } } }
+    ... on WorkItemWidgetLabels { labels { nodes { id title color } } }
+    ... on WorkItemWidgetHierarchy { parent { id title workItemType { name } } }
+    ${c.status ? '... on WorkItemWidgetStatus { status { id } }' : ''}
+    ${w.awardEmoji ? '... on WorkItemWidgetAwardEmoji { upvotes awardEmoji(first: 50) { nodes { name } } }' : ''}
+    ${w.timeTracking ? '... on WorkItemWidgetTimeTracking { totalTimeSpent }' : ''}
+    ${w.closingMrs ? '... on WorkItemWidgetDevelopment { closingMergeRequestsCount }' : ''}
+    ${w.blocking ? '... on WorkItemWidgetLinkedItems { blockingCount }' : ''}
+  }
+}`;
+}
+
+/** Same variables and paging as groupWorkItemsQuery, so the board's fetchConnection reads it. */
+export function wrappedGroupWorkItemsQuery(c: Capabilities, w: WrappedCapabilities): string {
+	return /* GraphQL */ `
+query WrappedGroupWorkItems($fullPath: ID!, $state: IssuableState!, $after: String, $first: Int!) {
+  group(fullPath: $fullPath) {
+    workItems(includeDescendants: true, state: $state, types: [EPIC, ISSUE, TASK], sort: UPDATED_DESC, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...WrappedWorkItem }
+    }
+  }
+}
+${wrappedFragment(c, w)}`;
+}
+
+export function wrappedProjectWorkItemsQuery(c: Capabilities, w: WrappedCapabilities): string {
+	return /* GraphQL */ `
+query WrappedProjectWorkItems($fullPath: ID!, $state: IssuableState!, $after: String, $first: Int!) {
+  project(fullPath: $fullPath) {
+    workItems(state: $state, types: [ISSUE, TASK], sort: UPDATED_DESC, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...WrappedWorkItem }
+    }
+  }
+}
+${wrappedFragment(c, w)}`;
+}
+
+/** Merge requests merged in [mergedAfter, mergedBefore) in the group and its subgroups. */
+export function wrappedMergeRequestsQuery(w: WrappedCapabilities): string {
+	return /* GraphQL */ `
+query WrappedMergeRequests($fullPath: ID!, $mergedAfter: Time!, $mergedBefore: Time!, $after: String, $first: Int!) {
+  group(fullPath: $fullPath) {
+    mergeRequests(includeSubgroups: true, state: merged, mergedAfter: $mergedAfter, mergedBefore: $mergedBefore, first: $first, after: $after) {
+      count
+      ${w.timeToMerge ? 'totalTimeToMerge' : ''}
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        mergedAt
+        author { id username name avatarUrl }
+        diffStatsSummary { additions deletions }
+      }
+    }
+  }
+}`;
+}
