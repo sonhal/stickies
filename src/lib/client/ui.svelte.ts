@@ -58,11 +58,6 @@ export class UiState {
 	 * and after a label changed). Set by the shell.
 	 */
 	refresh: (fresh?: boolean) => Promise<void> = async () => {};
-	/**
-	 * Auto-cycle (`?cycle`) carried from page to page: the param's value, or null when off.
-	 * Kept by the shell (see cycleAfterNavigate), read by the matrix.
-	 */
-	cycle = $state<string | null>(null);
 	/** The keyboard shortcut sheet (?) is showing */
 	shortcutsOpen = $state(false);
 	/** Id of the item whose "Delete…" confirmation is showing (panel button, palette, Mod+Backspace) */

@@ -27,15 +27,13 @@
 		dirty?: boolean;
 		/** View actions (save, duplicate, share…) */
 		actions?: Snippet;
-		/** Editors for the matrix walk panel */
-		matrixDetails?: Snippet<[import('$lib/fields/types').WorkItem]>;
 		/** Where view changes go. Default: the URL (?v=), which is how user views keep edits. */
 		onchange?: (next: ViewDefinition) => void;
 		/** Show the Display menu. Prioritization tools hide it: their layout comes from config. */
 		showDisplay?: boolean;
 	}
 
-	let { view, scope, heading, subheading, dirty = false, actions, matrixDetails, onchange, showDisplay = true }: Props = $props();
+	let { view, scope, heading, subheading, dirty = false, actions, onchange, showDisplay = true }: Props = $props();
 	const board = getBoard();
 	const ui = getUi();
 
@@ -59,11 +57,12 @@
 	});
 	const result = $derived(runView(board.items, runDef, ctx, { search, byId: board.byId }));
 	/**
-	 * A prioritization board's Completed box: what the board would show if its status rules didn't
-	 * hide done issues (same scope, epic, type and other rules, and search).
+	 * A prioritization board's Parked and Completed boxes: what the board would show without its status
+	 * rules (same scope, epic, type and other rules, and search). The board shows the work in play; the
+	 * boxes show what's put aside and what's done, whatever statuses the filter picks.
 	 */
 	const anyStatus = $derived(
-		effective.layout === 'matrix' && effective.matrix?.completedDays
+		effective.layout === 'matrix' && (effective.matrix?.completedDays || effective.matrix?.parkedStatus)
 			? runView(
 					board.items,
 					{ ...runDef, filter: withoutStatusRules(effective.filter, (r) => resolveField(board.reg, r)?.key === 'native:status') },
@@ -154,8 +153,7 @@
 				items={result.items}
 				{anyStatus}
 				selectedId={ui.selectedId}
-				onselect={(id) => (ui.selectedId = id)}
-				details={matrixDetails}
+				onselect={(id) => ui.open(id)}
 			/>
 		{:else if effective.layout === 'board'}
 			<BoardLayout {result} {properties} {ctx} oncreate={createIn} />
