@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi, type CreatePrefill } from '$lib/client/ui.svelte';
-	import { appliesTo, childTypesOf, optionById, orderedOptions, resolveField } from '$lib/fields/registry';
+	import { appliesTo, childTypesOf, isEpicType, optionById, orderedOptions, resolveField } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
 	import { prefillToWrite } from '$lib/query/edit';
 	import type { FieldDef, FieldKey } from '$lib/fields/types';
@@ -44,7 +44,7 @@
 	let dialog: HTMLDialogElement | undefined = $state();
 
 	// An epic lives in the group, not in a project. The server decides which group; this only shows it.
-	const isEpic = $derived(type.toLowerCase() === 'epic');
+	const isEpic = $derived(isEpicType(type));
 	const noun = $derived(type.toLowerCase());
 	const statusField = $derived(board.field('native:status'));
 	const assigneeField = $derived(board.field('native:assignees'));

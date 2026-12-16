@@ -212,8 +212,25 @@ export function closedAt(item: WorkItem): string {
 	return item.closedAt ?? item.updatedAt;
 }
 
+/** The part of a GitLab global id after the last `/`: gid://gitlab/WorkItem/123 → "123" */
+export function gidTail(gid: string): string {
+	return gid.slice(gid.lastIndexOf('/') + 1);
+}
+
 /** Numeric part of a GitLab global id: gid://gitlab/WorkItem/123 → 123 */
 export function numericId(gid: string): number {
-	const n = Number(gid.slice(gid.lastIndexOf('/') + 1));
+	const n = Number(gidTail(gid));
 	return Number.isFinite(n) ? n : 0;
 }
+
+/** A reference without its path, for tight spaces: "my-team/api#12" → "api#12" */
+export function shortRef(ref: string): string {
+	return ref.slice(ref.lastIndexOf('/') + 1);
+}
+
+/** Is this work item type GitLab's Epic? Type names are data; only this one has a meaning. */
+export const isEpicType = (type: string) => type.toLowerCase() === 'epic';
+export const isEpic = (item: { type: string }) => isEpicType(item.type);
+
+/** "epic" or "issue", for button labels and messages */
+export const itemNoun = (type: string | undefined) => (type && isEpicType(type) ? 'epic' : 'issue');

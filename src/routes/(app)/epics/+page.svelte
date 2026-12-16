@@ -5,7 +5,7 @@
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
 	import { keepShellParams } from '$lib/client/urlState';
-	import { closedKind, optionById, orderedOptions, personAvatar, personName } from '$lib/fields/registry';
+	import { closedKind, isEpicType, optionById, orderedOptions, personAvatar, personName } from '$lib/fields/registry';
 	import {
 		ASSIGNEE_ME,
 		ASSIGNEE_NONE,
@@ -123,7 +123,7 @@
 	}
 	const clearFilters = () => set({ q: '', status: [], assignee: [], label: [] });
 
-	const canCreate = $derived(!ui.readOnly && board.reg.types.some((t) => t.name.toLowerCase() === 'epic'));
+	const canCreate = $derived(!ui.readOnly && board.reg.types.some((t) => isEpicType(t.name)));
 	const noEpic = $derived(board.items.filter((i) => !isEpic(i) && !i.parentId && !closedKind(board.reg, i)).length);
 
 	// The shell's `/` shortcut asks for the search box.

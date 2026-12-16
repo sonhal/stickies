@@ -1,4 +1,4 @@
-import { numericId } from './fields/registry';
+import { isEpic, numericId } from './fields/registry';
 import type { WorkItem } from './fields/types';
 
 /**
@@ -71,8 +71,6 @@ export interface EpicInfo {
 	title: string;
 	url: string | null;
 }
-
-const isEpic = (i: WorkItem) => i.type.toLowerCase() === 'epic';
 
 /**
  * Top-most epic above an item, or null if there is none. Only items of type Epic count: an issue

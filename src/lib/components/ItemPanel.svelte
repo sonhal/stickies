@@ -4,7 +4,7 @@
 	import { getUi } from '$lib/client/ui.svelte';
 	import type { WorkItem } from '$lib/fields/types';
 	import { issuePath, issueUrl } from '$lib/client/urlState';
-	import { childTypesOf } from '$lib/fields/registry';
+	import { childTypesOf, isEpic, isEpicType, itemNoun } from '$lib/fields/registry';
 	import Popover from './ui/Popover.svelte';
 	import DetailPanel from './DetailPanel.svelte';
 	import FieldEditor from './FieldEditor.svelte';
@@ -63,7 +63,7 @@
 	 * under an epic needs a project picked; a task goes in its issue's project.
 	 */
 	function addChild(parent: WorkItem, type: string) {
-		const groupLevel = type.toLowerCase() === 'epic' || parent.type.toLowerCase() === 'epic';
+		const groupLevel = isEpicType(type) || isEpic(parent);
 		ui.createOpen = { parentId: parent.id, type, projectId: groupLevel ? undefined : (parent.projectId ?? undefined) };
 	}
 
@@ -166,7 +166,7 @@
 					class="btn ghost small danger"
 					title="Delete in GitLab ({mac ? '⌘' : 'Ctrl'}+Backspace)"
 					disabled={board.pending.has(i.id)}
-					onclick={() => (ui.deleteRequest = i.id)}>Delete {i.type.toLowerCase() === 'epic' ? 'epic' : 'issue'}…</button
+					onclick={() => (ui.deleteRequest = i.id)}>Delete {itemNoun(i.type)}…</button
 				>
 			{/if}
 		</div>

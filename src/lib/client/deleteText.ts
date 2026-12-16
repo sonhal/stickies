@@ -7,9 +7,9 @@
  * board can't tell which rule your GitLab follows, so it says so rather than promise either way.
  * Only the children loaded on the board are counted.
  */
+import { isEpic } from '$lib/fields/registry';
 import type { WorkItem } from '$lib/fields/types';
 
-const isEpic = (i: WorkItem) => i.type.toLowerCase() === 'epic';
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export interface DeleteText {

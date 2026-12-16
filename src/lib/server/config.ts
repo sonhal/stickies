@@ -89,9 +89,6 @@ export function serverConfig(): ServerConfig {
 		throw new ConfigError('SESSION_SECRET must be at least 32 characters (try: openssl rand -base64 48).');
 	}
 
-	const cacheSeconds = Number(env.CACHE_SECONDS ?? 30);
-	// Every user session holds an `api`-scope token, so sessions are short by default.
-	const sessionDays = Number(env.SESSION_MAX_AGE_DAYS ?? 1);
 	const num = (raw: string | undefined, dflt: number, min = 0) => {
 		const n = Number(raw ?? dflt);
 		return Number.isFinite(n) && n >= min ? n : dflt;
@@ -112,21 +109,22 @@ export function serverConfig(): ServerConfig {
 		avatarOrigins: [parsed.origin, ...GRAVATAR_ORIGINS],
 		group,
 		labelFilter: env.GITLAB_LABEL_FILTER?.trim() || undefined,
-		cacheMs: Number.isFinite(cacheSeconds) && cacheSeconds >= 0 ? cacheSeconds * 1000 : 30_000,
+		cacheMs: num(env.CACHE_SECONDS, 30) * 1000,
 		oauth,
 		serviceToken,
 		kioskKey,
 		kioskEdit: /^(1|true|yes)$/i.test(env.KIOSK_EDIT?.trim() ?? ''),
 		sessionKey: deriveKey(secret, 'session-cookie-v1'),
 		flowKey: deriveKey(secret, 'oauth-flow-cookie-v1'),
-		sessionMaxAgeMs: (Number.isFinite(sessionDays) && sessionDays > 0 ? sessionDays : 1) * 86_400_000,
+		// Every user session holds an `api`-scope token, so sessions are short by default (any length > 0).
+		sessionMaxAgeMs: num(env.SESSION_MAX_AGE_DAYS, 1, Number.MIN_VALUE) * 86_400_000,
 		schemaCacheMs: num(env.SCHEMA_CACHE_SECONDS, 600) * 1000,
 		closedDaysMax: Math.min(365, num(env.CLOSED_DAYS_MAX, 30)),
 		itemsMax: Math.min(20_000, Math.floor(num(env.ITEMS_MAX, 5000, 1))),
 		itemsMode: itemsMode as 'group' | 'projects',
 		kioskViews: kioskViews.length ? kioskViews : ['priority-effort'],
 		kioskRotateSeconds: num(env.KIOSK_ROTATE_SECONDS, 0),
-		writeRatePerMinute: Math.max(1, num(env.WRITE_RATE_PER_MINUTE, 60, 1))
+		writeRatePerMinute: num(env.WRITE_RATE_PER_MINUTE, 60, 1)
 	};
 	return cached;
 }

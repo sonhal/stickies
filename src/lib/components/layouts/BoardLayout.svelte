@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
-	import { closedKind, optionById, personAvatar, personName } from '$lib/fields/registry';
+	import { closedKind, optionById, personAvatar, personName, shortRef } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { groupItems, type EngineContext, type ItemGroup, type ViewResult } from '$lib/query/engine';
 	import { dropWrite } from '$lib/query/board';
@@ -204,7 +204,7 @@
 		onkeydown={(e) => onCardKey(e, item, colIndex, laneIndex)}
 	>
 		<div class="top">
-			<span class="ref">{item.ref.replace(/^.*\//, '')}</span>
+			<span class="ref">{shortRef(item.ref)}</span>
 			{#if a?.kind === 'people' && a.ids.length}<Avatar id={a.ids[0]} name={personName(board.reg, a.ids[0])} src={personAvatar(board.reg, a.ids[0])} size={18} />{/if}
 		</div>
 		<div class="title">

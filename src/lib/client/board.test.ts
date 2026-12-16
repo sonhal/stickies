@@ -212,6 +212,32 @@ describe('BoardState.undo', () => {
 		expect(said.at(-1)).toBe(`Undone: ${it0.ref}`);
 	});
 
+	it('takes back a several-field change (a note moved on both axes) in one step', async () => {
+		const { b, it0, shown } = setup('Original');
+		const sent = echoFetch(b);
+		const said = notes(b);
+		const low = prio.options![1].id;
+		const high = prio.options![0].id;
+		expect(await b.updateMany(it0.id, [{ key: 'custom:7', value: high }, { key: 'native:weight', value: 5 }])).toBe(true);
+		expect(await b.undo()).toBe(true);
+		expect(shown().values['custom:7']).toEqual({ kind: 'option', id: low });
+		expect(shown().values['native:weight']).toBeUndefined();
+		expect(sent.slice(2).map((w) => w.field).sort()).toEqual(['custom:7', 'native:weight']);
+		expect(said.at(-1)).toBe(`Undone: ${it0.ref}`);
+		expect(await b.undo()).toBe(false);
+	});
+
+	it('a field whose save failed leaves the step; the rest is still undone together', async () => {
+		const { b, it0, shown } = setup('Original');
+		echoFetch(b, new Set([2])); // the weight write is refused
+		notes(b);
+		await b.updateMany(it0.id, [{ key: 'title', value: 'Renamed' }, { key: 'native:weight', value: 5 }]);
+		expect(shown().values['native:weight']).toBeUndefined();
+		expect(await b.undo()).toBe(true);
+		expect(shown().title).toBe('Original');
+		expect(await b.undo()).toBe(false);
+	});
+
 	it('a write that changes nothing is not an undo step', async () => {
 		const { b, it0 } = setup('Same');
 		echoFetch(b);

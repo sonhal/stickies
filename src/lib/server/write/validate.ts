@@ -8,8 +8,8 @@
  * The two mutations it can produce are in src/lib/server/gitlab/queries.ts. Pure; unit-tested.
  */
 import * as v from 'valibot';
-import { appliesTo, optionById } from '$lib/fields/registry';
-import { labelScope, scopedConflict, type WriteValue } from '$lib/fields/apply';
+import { appliesTo, isEpicType, optionById } from '$lib/fields/registry';
+import { scopedConflict, type WriteValue } from '$lib/fields/apply';
 import type { FieldDef, FieldKey, FieldRegistry, WorkItem } from '$lib/fields/types';
 import { mergeWidgets, widgetInput as W } from '../gitlab/mutations';
 
@@ -18,7 +18,10 @@ export const TEXT_MAX = 1024;
 /** GitLab allows ~1 MB; the board edits descriptions up to this size and sends longer ones to GitLab. */
 export const DESCRIPTION_MAX = 100_000;
 
-const ItemId = v.pipe(v.string(), v.maxLength(120), v.regex(/^gid:\/\/gitlab\/WorkItem\/\d+$/));
+/** A work item's global id, as the browser sends it: gid://gitlab/WorkItem/123 */
+export const ITEM_ID = /^gid:\/\/gitlab\/WorkItem\/\d+$/;
+export const ItemIdSchema = v.pipe(v.string(), v.maxLength(120), v.regex(ITEM_ID));
+const ItemId = ItemIdSchema;
 const FieldName = v.pipe(v.string(), v.maxLength(80), v.regex(/^(title|description|native:[A-Za-z]+|custom:\d+)$/));
 const Value = v.union([
 	v.null(),
@@ -245,7 +248,7 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 	const typeName = c.type ?? 'Issue';
 	const type = reg.types.find((x) => x.name.toLowerCase() === typeName.toLowerCase());
 	if (!type) return fail(`Unknown work item type "${typeName}"`);
-	const isEpic = type.name.toLowerCase() === 'epic';
+	const isEpic = isEpicType(type.name);
 	const byId = new Map(items.map((i) => [i.id, i]));
 
 	let namespacePath: string;
@@ -254,7 +257,7 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 		if (!groupPath) return fail('The group is not known yet. Reload the board and try again.');
 		namespacePath = groupPath;
 		// GitLab only lets an epic sit under another epic.
-		if (c.parentId && byId.get(c.parentId)?.type.toLowerCase() !== 'epic') return fail('The parent of an epic must be an epic on the board');
+		if (c.parentId && !isEpicType(byId.get(c.parentId)?.type ?? '')) return fail('The parent of an epic must be an epic on the board');
 	} else {
 		const project = reg.projects.find((p) => p.id === c.projectId);
 		if (!project) return fail('Pick one of the group’s projects');
@@ -327,8 +330,6 @@ export function planFollowUp(
 	return { ok: true, input: W.update(item.id, widgets) };
 }
 
-export { labelScope };
-
 /**
  * GitLab runs quick actions (`/move`, `/assign`, `/label`, `/clone` …) written at the start of a line
  * in a description it saves. That would let a create or edit do things the board's mutation
@@ -336,13 +337,16 @@ export { labelScope };
  * (`\/move`) stops GitLab from running it, and Markdown still displays it as `/move`.
  * Code is left alone: GitLab doesn't run quick actions in code, and inside a code block the
  * backslash would show. That covers fenced blocks (``` or ~~~) and lines indented 4+ spaces.
+ * GitLab finds quick actions with a CommonMark parser, so a line only opens a fence when CommonMark
+ * says so: a backtick fence whose info string has a backtick (``` a`b) is ordinary paragraph text,
+ * and the lines after it are escaped like any other.
  */
 export function neutralizeQuickActions(text: string): string {
 	let fence: { char: string; len: number } | null = null;
 	return text
 		.split(/(?<=\n)/)
 		.map((line) => {
-			const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+			const m = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line);
 			if (fence) {
 				// A fence closes on a line of the same character, at least as long, with nothing after it
 				if (m && m[1][0] === fence.char && m[1].length >= fence.len && /^ {0,3}[`~]+[ \t]*\r?\n?$/.test(line)) fence = null;

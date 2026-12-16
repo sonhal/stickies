@@ -3,6 +3,8 @@
  * added to the handlers (src/routes/(app)/+layout.svelte, BoardLayout, MatrixLayout) belongs here too.
  */
 
+import type { FieldKey } from '$lib/fields/types';
+
 /** Where a shortcut works: everywhere, on list and board views, or on one layout only. */
 export type ShortcutContext = 'global' | 'items' | 'list' | 'board' | 'matrix';
 export type ShortcutGroup = 'Navigation' | 'Issue actions' | 'Board' | 'Matrix' | 'General';
@@ -20,6 +22,8 @@ export interface Shortcut {
 	write?: boolean;
 	/** Short remark shown after the label */
 	note?: string;
+	/** Edits this field: shown only when the board has it (a field in `hiddenFields` takes its key away) */
+	field?: FieldKey;
 }
 
 export const SHORTCUT_GROUPS: ShortcutGroup[] = ['Navigation', 'Issue actions', 'Board', 'Matrix', 'General'];
@@ -35,10 +39,11 @@ export const SHORTCUTS: Shortcut[] = [
 	{ group: 'Navigation', label: 'Add a filter', keys: ['F'], context: 'global' },
 
 	{ group: 'Issue actions', label: 'New issue', keys: ['C'], context: 'global', write: true },
-	{ group: 'Issue actions', label: 'Change status', keys: ['S'], context: 'items', write: true },
-	{ group: 'Issue actions', label: 'Change assignees', keys: ['A'], context: 'items', write: true },
+	{ group: 'Issue actions', label: 'Change status', keys: ['S'], context: 'items', write: true, field: 'native:status' },
+	{ group: 'Issue actions', label: 'Change assignees', keys: ['A'], context: 'items', write: true, field: 'native:assignees' },
 	{ group: 'Issue actions', label: 'Assign to me', keys: ['I'], context: 'items', write: true },
-	{ group: 'Issue actions', label: 'Change labels', keys: ['L'], context: 'list', write: true, note: 'lists only' },
+	{ group: 'Issue actions', label: 'Change labels', keys: ['L'], context: 'list', write: true, note: 'lists only', field: 'native:labels' },
+	{ group: 'Issue actions', label: 'Change weight', keys: ['W'], context: 'items', write: true, field: 'native:weight' },
 	{ group: 'Issue actions', label: 'Undo the last change', keys: ['Mod+Z'], context: 'global', write: true },
 	// Always asks first: the key only opens the confirmation, never deletes by itself.
 	{ group: 'Issue actions', label: 'Delete issue…', keys: ['Mod+Backspace', 'Mod+Delete'], context: 'global', write: true },
@@ -57,11 +62,17 @@ export const SHORTCUTS: Shortcut[] = [
 	{ group: 'General', label: 'Close, step by step', note: 'dialog, panel, selection', keys: ['Esc'], context: 'global' }
 ];
 
-/** The shortcuts to show, by group, without empty groups. A read-only screen gets no write shortcuts. */
-export function shortcutGroups(readOnly: boolean): { group: ShortcutGroup; items: Shortcut[] }[] {
+/**
+ * The shortcuts to show, by group, without empty groups. A read-only screen gets no write shortcuts,
+ * and a field editor's key is left out when the board doesn't have that field (`hasField`).
+ */
+export function shortcutGroups(
+	readOnly: boolean,
+	hasField: (key: FieldKey) => boolean = () => true
+): { group: ShortcutGroup; items: Shortcut[] }[] {
 	return SHORTCUT_GROUPS.map((group) => ({
 		group,
-		items: SHORTCUTS.filter((s) => s.group === group && !(readOnly && s.write))
+		items: SHORTCUTS.filter((s) => s.group === group && !(readOnly && s.write) && (!s.field || hasField(s.field)))
 	})).filter((g) => g.items.length > 0);
 }
 

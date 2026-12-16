@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getUi } from '$lib/client/ui.svelte';
-	import { closedKind, personAvatar, personName } from '$lib/fields/registry';
+	import { closedKind, personAvatar, personName, shortRef } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { slotVar } from '$lib/colors';
 	import Avatar from './ui/Avatar.svelte';
@@ -30,7 +30,7 @@
 	<button class="hit" type="button" onclick={() => ui.open(item.id)} aria-label="Open {item.ref}: {item.title}"></button>
 	<span class="epic" style="background: {slotVar(board.colors.slotFor(item))}" title={board.epicTitle(item)}></span>
 	<StatusIcon status={board.status(item)} />
-	<span class="ref">{item.ref.replace(/^.*\//, '')}</span>
+	<span class="ref">{shortRef(item.ref)}</span>
 	<span class="title">{item.title}</span>
 	{#if item.type !== 'Issue'}<span class="type">{item.type}</span>{/if}
 	<span class="props">

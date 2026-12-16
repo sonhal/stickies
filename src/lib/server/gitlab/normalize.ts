@@ -6,7 +6,9 @@
  * Shapes marked VERIFY(phase0) are listed in the README under "Things to verify against your GitLab".
  */
 import { MARKDOWN_INPUT_MAX, markdownExcerpt, markdownToText, truncate } from '$lib/text';
-import { PARENT_NOT_LOADED } from '$lib/fields/registry';
+import { gidTail, isEpic, isEpicType, PARENT_NOT_LOADED } from '$lib/fields/registry';
+
+export { gidTail };
 import {
 	type FieldDef,
 	type FieldKey,
@@ -169,11 +171,6 @@ export function avatarUrl(value: string | undefined | null, gitlabUrl: string): 
 	return safeUrl(value, gitlabUrl);
 }
 
-/** "gid://gitlab/Issuables::CustomField/7" → "7" */
-export function gidTail(gid: string): string {
-	const i = gid.lastIndexOf('/');
-	return i === -1 ? gid : gid.slice(i + 1);
-}
 
 const nodes = <T>(c: Conn<T> | null | undefined): T[] => (c?.nodes ?? []).filter((n): n is T => !!n);
 
@@ -311,7 +308,7 @@ export function normalizeWorkItem(raw: RawWorkItem, ctx: NormalizeContext): Work
 			seen.parents.set(w.parent.id, {
 				title: title ?? prev?.title ?? null,
 				closed: String(w.parent.state ?? '').toUpperCase() === 'CLOSED' || !!prev?.closed,
-				isEpic: String(w.parent.workItemType?.name ?? '').toLowerCase() === 'epic' || !!prev?.isEpic
+				isEpic: isEpicType(String(w.parent.workItemType?.name ?? '')) || !!prev?.isEpic
 			});
 		}
 		if (Array.isArray(w.rolledUpCountsByType)) {
@@ -618,7 +615,7 @@ export function mergeSeen(reg: FieldRegistry, seen: Seen, items: WorkItem[]): Fi
 	if (parent) {
 		const parentIds = new Set(items.map((i) => i.parentId).filter((x): x is string => !!x));
 		const candidates = items
-			.filter((i) => parentIds.has(i.id) || i.type.toLowerCase() === 'epic')
+			.filter((i) => parentIds.has(i.id) || isEpic(i))
 			.sort((a, b) => a.title.localeCompare(b.title));
 		const loaded = new Set(candidates.map((i) => i.id));
 		// Parents the board didn't load (e.g. an epic closed long ago that still has open issues)
@@ -636,7 +633,7 @@ export function mergeSeen(reg: FieldRegistry, seen: Seen, items: WorkItem[]): Fi
 	// Epic options: loaded epics, plus epics named as a parent but not loaded (e.g. closed long ago).
 	const epic = byKey.get('native:epic');
 	if (epic) {
-		const loadedEpics = items.filter((i) => i.type.toLowerCase() === 'epic');
+		const loadedEpics = items.filter(isEpic);
 		const have = new Set(loadedEpics.map((i) => i.id));
 		const extra = [...seen.parents]
 			.filter(([id, p]) => p.isEpic && !have.has(id))

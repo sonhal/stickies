@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { getBoard } from '$lib/client/board.svelte';
-	import { appliesTo, closedKind } from '$lib/fields/registry';
+	import { appliesTo, closedKind, shortRef } from '$lib/fields/registry';
 	import type { FieldDef, WorkItem } from '$lib/fields/types';
 	import { slotVar } from '$lib/colors';
 	import StatusIcon from './ui/StatusIcon.svelte';
@@ -24,7 +24,6 @@
 		 * header is already full with the reference and "Open in GitLab".
 		 */
 		actions?: Snippet<[WorkItem]>;
-		compact?: boolean;
 		/**
 		 * Full-page layout (/issue/<id>), like Linear's issue view: title, description and sub-issues
 		 * in a wide column, the fields in a "Properties" column on the right. No header: the page
@@ -46,7 +45,7 @@
 		showProps?: boolean;
 	}
 
-	let { item, onclose, onopen, value, title, description, comments, actions, compact = false, page = false, hrefFor, childAction, pageHref, onpage, bar, propsActions, showProps = true }: Props = $props();
+	let { item, onclose, onopen, value, title, description, comments, actions, page = false, hrefFor, childAction, pageHref, onpage, bar, propsActions, showProps = true }: Props = $props();
 	const board = getBoard();
 
 	/** Every field that applies to this item's type, plus any other field it has a value for. */
@@ -72,7 +71,6 @@
 	/** GitLab counts children the board doesn't hold (closed long ago, or not visible to you) */
 	const childrenElsewhere = $derived(item.progress ? Math.max(0, item.progress.total - children.length) : 0);
 	const closed = $derived(closedKind(board.reg, item));
-	const updatedLocally = $derived(item.updatedAt);
 </script>
 
 {#snippet crumbsBlock()}
@@ -147,13 +145,13 @@
 				{#if hrefFor}
 					<a class="child" href={hrefFor(c.id)}>
 						<StatusIcon status={board.status(c)} size={12} />
-						<span class="cref">{c.ref.replace(/^.*\//, '')}</span>
+						<span class="cref">{shortRef(c.ref)}</span>
 						<span class="ctitle">{c.title}</span>
 					</a>
 				{:else}
 					<button type="button" class="child" onclick={() => onopen?.(c.id)}>
 						<StatusIcon status={board.status(c)} size={12} />
-						<span class="cref">{c.ref.replace(/^.*\//, '')}</span>
+						<span class="cref">{shortRef(c.ref)}</span>
 						<span class="ctitle">{c.title}</span>
 					</button>
 				{/if}
@@ -168,7 +166,7 @@
 {/snippet}
 
 {#snippet updatedBlock()}
-	<p class="updated muted">Updated {updatedLocally.slice(0, 16).replace('T', ' ')} UTC</p>
+	<p class="updated muted">Updated {item.updatedAt.slice(0, 16).replace('T', ' ')} UTC</p>
 {/snippet}
 
 {#if page}
@@ -201,7 +199,7 @@
 		{/if}
 	</article>
 {:else}
-	<article class="panel" class:compact aria-label="Issue details: {item.title}">
+	<article class="panel" aria-label="Issue details: {item.title}">
 		<header>
 			<span class="epic" style="background: {slotVar(board.colors.slotFor(item))}"></span>
 			<span class="ref">{item.ref}</span>
@@ -388,10 +386,6 @@
 		font-size: 11.5px;
 		margin: 0;
 	}
-	.compact {
-		padding: 0;
-	}
-
 	/* ---- Full page (like Linear's issue view) ---- */
 	.page {
 		display: grid;

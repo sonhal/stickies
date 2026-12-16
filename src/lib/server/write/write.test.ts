@@ -232,6 +232,12 @@ describe('neutralizeQuickActions', () => {
 	it('a fence that is never closed covers the rest of the text, as in Markdown', () => {
 		expect(neutralizeQuickActions('```\n/a\n/b')).toBe('```\n/a\n/b');
 	});
+
+	it("doesn't take a backtick line with a backtick in its info string for a fence (CommonMark: it's a paragraph)", () => {
+		expect(neutralizeQuickActions('``` a`b\n/move other/project\n```\n')).toBe('``` a`b\n\\/move other/project\n```\n');
+		// A tilde fence may have backticks in its info string
+		expect(neutralizeQuickActions('~~~ a`b\n/usr/bin\n~~~\n')).toBe('~~~ a`b\n/usr/bin\n~~~\n');
+	});
 });
 
 describe('planUpdate: description', () => {
@@ -302,6 +308,8 @@ describe('guardWrite', () => {
 	it('refuses non-JSON and oversized bodies, and no session', async () => {
 		expect(await guardWrite(req({ ...good, 'content-type': 'text/plain' }), user, 'http://board.test', new RateLimiter(60))).toMatchObject({ status: 415 });
 		expect(await guardWrite(req(good, 'x'.repeat(MAX_BODY_BYTES + 1)), user, 'http://board.test', new RateLimiter(60))).toMatchObject({ status: 413 });
+		// The limit is in bytes: three-byte characters count three times
+		expect(await guardWrite(req(good, '€'.repeat(MAX_BODY_BYTES / 2)), user, 'http://board.test', new RateLimiter(60))).toMatchObject({ status: 413 });
 		expect(await guardWrite(req(good), null, 'http://board.test', new RateLimiter(60))).toMatchObject({ status: 401 });
 	});
 

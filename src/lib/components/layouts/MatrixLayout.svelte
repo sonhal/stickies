@@ -24,11 +24,11 @@
 	import BucketBox from '$lib/components/BucketBox.svelte';
 	import { NoteDrag, type Bucket, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
 	import { prefillToWrite } from '$lib/query/edit';
-	import { appliesTo } from '$lib/fields/registry';
+	import { appliesTo, shortRef } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
 	import Legend from '$lib/components/Legend.svelte';
 	import IssueTable from '$lib/components/IssueTable.svelte';
-	import { getUi } from '$lib/client/ui.svelte';
+	import { getUi, isTyping } from '$lib/client/ui.svelte';
 	import type { FieldKey } from '$lib/fields/types';
 
 	interface Props {
@@ -102,10 +102,25 @@
 	);
 	/** Items whose last ask failed (network, server error): no marks and no placeholder, until their status changes */
 	let failed = $state<Record<string, string>>({});
+	/**
+	 * What to ask about next, as a string: the effect below only re-runs (and cancels a request on its
+	 * way) when this changes, not on every change to the board's items.
+	 */
+	const askKey = $derived(
+		grid
+			? doing
+					.filter((i) => progress[i.id]?.statusId !== i.statusId && failed[i.id] !== i.statusId)
+					.slice(0, 80)
+					.map((i) => `${i.id} ${i.statusId}`)
+					.join('\n')
+			: ''
+	);
 	$effect(() => {
-		if (!grid) return;
-		const ask = doing.filter((i) => progress[i.id]?.statusId !== i.statusId && failed[i.id] !== i.statusId).slice(0, 80);
-		if (!ask.length) return;
+		if (!askKey) return;
+		const ask = askKey.split('\n').map((line) => {
+			const [id, statusId] = line.split(' ');
+			return { id, statusId };
+		});
 		const ctl = new AbortController();
 		const fail = () => {
 			if (ctl.signal.aborted) return;
@@ -186,7 +201,6 @@
 		});
 	}
 
-	const shortRef = (item: WorkItem) => item.ref.split('/').pop() ?? item.ref;
 	const bandLabel = (axis: typeof x, id: string) => axis.bands?.find((b) => b.id === id)?.label ?? '';
 
 	/** A note dropped (or moved with Alt+arrows) into the cell `to`: write what changed to GitLab. */
@@ -195,8 +209,8 @@
 		if ('error' in res) return ui.toast(res.error, 'error');
 		if (!res.writes.length) return;
 		land(item.id);
-		const results = await Promise.all(res.writes.map((w) => board.update(item.id, w.key, w.value)));
-		if (results.every(Boolean)) {
+		// One undo step for the whole move, however many fields it changes
+		if (await board.updateMany(item.id, res.writes)) {
 			announce = `Moved ${item.ref} to ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
 		}
 	}
@@ -251,12 +265,9 @@
 		const res = moveWrites(item, x, y, to);
 		if ('error' in res) return ui.toast(res.error, 'error');
 		land(item.id);
-		const results = await Promise.all([
-			board.update(item.id, 'native:status', status.id),
-			...res.writes.map((w) => board.update(item.id, w.key, w.value))
-		]);
+		const ok = await board.updateMany(item.id, [{ key: 'native:status', value: status.id }, ...res.writes]);
 		const verb = from === 'parked' ? 'Unparked' : 'Reopened';
-		if (results.every(Boolean)) announce = `${verb} ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
+		if (ok) announce = `${verb} ${item.ref}: ${y.title} ${bandLabel(y, to.y)}, ${x.title} ${bandLabel(x, to.x)}`;
 	}
 
 	function onDrop(id: string, from: DragSource, to: DropTarget) {
@@ -299,9 +310,7 @@
 
 	/** Alt+arrows move the highlighted note; plain keys are the shell's (see the (app) layout). */
 	function onWindowKey(e: KeyboardEvent) {
-		const el = e.target as HTMLElement | null;
-		if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable)) return;
-		if (el?.closest('[role="dialog"]')) return;
+		if (isTyping(e) || (e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
 		if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.startsWith('Arrow')) {
 			if (nudge(e.key)) e.preventDefault();
 		}
@@ -373,7 +382,7 @@
 				bucket="parked"
 				name={parkedOpt?.label ?? matrix.parkedStatus}
 				items={parkedItems}
-				meta={(i) => `${shortRef(i)} · ${y.text(i)} ${y.title.toLowerCase()} · ${x.text(i)} ${x.title.toLowerCase()}`}
+				meta={(i) => `${shortRef(i.ref)} · ${y.text(i)} ${y.title.toLowerCase()} · ${x.text(i)} ${x.title.toLowerCase()}`}
 				help={{
 					idle: 'Drag a note here to park it; drag it back onto the board to pick it up again.',
 					over: 'Drop to park it',
@@ -394,7 +403,7 @@
 				name="Completed"
 				sub="last {matrix.completedDays} days"
 				items={completedItems}
-				meta={(i) => `${shortRef(i)} · ${completedAgo(i)}${board.status(i)?.label && board.status(i)?.label !== doneOpt?.label ? ` · ${board.status(i)?.label}` : ''}`}
+				meta={(i) => `${shortRef(i.ref)} · ${completedAgo(i)}${board.status(i)?.label && board.status(i)?.label !== doneOpt?.label ? ` · ${board.status(i)?.label}` : ''}`}
 				help={{
 					idle: 'Drag a finished note here to complete it; drag it back onto the board to reopen it.',
 					over: 'Drop to complete it',

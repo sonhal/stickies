@@ -25,12 +25,6 @@ export interface ActiveDrag {
 
 const THRESHOLD = 5;
 
-export function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
-	if (!a || !b) return false;
-	if (a.kind === 'bucket') return b.kind === 'bucket' && a.bucket === b.bucket;
-	return b.kind === 'cell' && a.x === b.x && a.y === b.y;
-}
-
 /** The drop target at a point on screen: the nearest marked element under it. */
 export function targetAt(px: number, py: number): DropTarget | null {
 	const el = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-drop]');

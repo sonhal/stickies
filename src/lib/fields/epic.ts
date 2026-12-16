@@ -8,10 +8,10 @@
  * The value is recomputed for the whole list whenever items change, because changing an issue's
  * parent also changes the epic of every task under it. It's cheap: a few hundred items.
  */
+import { isEpic } from './registry';
 import type { FieldRegistry, WorkItem } from './types';
 
 const MAX_DEPTH = 8;
-const isEpic = (i: WorkItem) => i.type.toLowerCase() === 'epic';
 
 /** Id of the nearest epic above `item`, or null (no epic, or the chain leaves the loaded data). */
 export function epicIdOf(item: WorkItem, byId: Map<string, WorkItem>, knownEpics: Set<string>): string | null {
