@@ -37,6 +37,12 @@ export interface ServerConfig {
 	kioskRotateSeconds: number;
 	/** Writes per session per minute */
 	writeRatePerMinute: number;
+	/**
+	 * WRAPPED_GROUPS: more groups (paths or numeric ids) whose work counts in /wrapped, the year in
+	 * review, besides GITLAB_GROUP. For teams whose year is spread over groups they no longer use.
+	 * The board itself only ever shows GITLAB_GROUP.
+	 */
+	wrappedGroups: string[];
 }
 
 /** Where GitLab's avatarUrl points for users without an uploaded picture (https and http setups). */
@@ -84,6 +90,17 @@ export function serverConfig(): ServerConfig {
 		);
 	}
 
+	const wrappedGroups = [
+		...new Set(
+			(env.WRAPPED_GROUPS ?? '')
+				.split(',')
+				.map((g) => g.trim().replace(/^\/+|\/+$/g, ''))
+				.filter((g) => g && g !== group)
+		)
+	];
+	const badGroup = wrappedGroups.find((g) => !/^(\d+|[\w.-]+(\/[\w.-]+)*)$/.test(g));
+	if (badGroup) throw new ConfigError(`WRAPPED_GROUPS: "${badGroup}" is not a group path or id.`);
+
 	const secret = env.SESSION_SECRET ?? '';
 	if (secret.length < 32) {
 		throw new ConfigError('SESSION_SECRET must be at least 32 characters (try: openssl rand -base64 48).');
@@ -124,7 +141,8 @@ export function serverConfig(): ServerConfig {
 		itemsMode: itemsMode as 'group' | 'projects',
 		kioskViews: kioskViews.length ? kioskViews : ['priority-effort'],
 		kioskRotateSeconds: num(env.KIOSK_ROTATE_SECONDS, 0),
-		writeRatePerMinute: num(env.WRITE_RATE_PER_MINUTE, 60, 1)
+		writeRatePerMinute: num(env.WRITE_RATE_PER_MINUTE, 60, 1),
+		wrappedGroups
 	};
 	return cached;
 }

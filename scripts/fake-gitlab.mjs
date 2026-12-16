@@ -104,32 +104,38 @@ const COMP = fieldsById['gid://gitlab/Issuables::CustomField/9'];
 
 /** The group every fake epic lives in */
 const GROUP_PATH = 'acme/platform';
+/** FAKE_GITLAB_YEAR: the group the team used before moving to acme/platform (try WRAPPED_GROUPS=acme/legacy) */
+const LEGACY_GROUP = 'acme/legacy';
 
 /** Raw items, in GitLab's shape, keyed by id */
 const items = new Map();
 let nextIid = { 'acme/platform': 10, 'acme/platform/api': 100, 'acme/platform/web': 200, 'acme/platform/data': 300 };
 let nextId = 2000;
 
-function makeItem({ type = 'Issue', path, title, desc = '', status, assignees = [], labels = [], weight = null, due = null, start = null, parent = null, prio, effort, comps = [], points = null, customer = null, milestone = null, iteration = null, closedDays = null, updatedDays = 1 }) {
+function makeItem({ type = 'Issue', path, title, desc = '', status, assignees = [], labels = [], weight = null, due = null, start = null, parent = null, prio, effort, comps = [], points = null, customer = null, milestone = null, iteration = null, closedDays = null, updatedDays = 1, createdIso = null, closedIso = null, extra = {} }) {
 	const id = `gid://gitlab/WorkItem/${nextId++}`;
+	nextIid[path] ??= 1;
 	const iid = nextIid[path]++;
 	const isEpic = type === 'Epic';
-	const closed = closedDays !== null;
+	const closed = closedDays !== null || closedIso !== null;
+	const closedAt = closedIso ?? (closed ? daysAgo(closedDays) : null);
 	const raw = {
 		id,
 		iid: String(iid),
 		title,
 		state: closed ? 'CLOSED' : 'OPEN',
-		createdAt: daysAgo(40 + Math.floor(rnd() * 40)),
-		updatedAt: daysAgo(closed ? closedDays : updatedDays),
-		closedAt: closed ? daysAgo(closedDays) : null,
+		createdAt: createdIso ?? daysAgo(40 + Math.floor(rnd() * 40)),
+		updatedAt: closedAt ?? daysAgo(updatedDays),
+		closedAt,
 		webUrl: isEpic ? `${BASE}/groups/${path}/-/epics/${iid}` : `${BASE}/${path}/-/work_items/${iid}`,
 		reference: isEpic ? `${path}&${iid}` : `${path}#${iid}`,
 		workItemType: { id: typesByName[type].id, name: type },
 		namespace: isEpic
 			? { id: 'gid://gitlab/Group/9', fullPath: path, name: 'Platform' }
-			: { id: `gid://gitlab/Namespaces::ProjectNamespace/${projects[path].id.split('/').pop()}`, fullPath: path, name: projects[path].name },
-		_: { status, assignees, labels, weight, due, start, parent, prio, effort, comps, points, customer, milestone, iteration, desc }
+			: projects[path]
+				? { id: `gid://gitlab/Namespaces::ProjectNamespace/${projects[path].id.split('/').pop()}`, fullPath: path, name: projects[path].name }
+				: { id: `gid://gitlab/Namespaces::ProjectNamespace/${path}`, fullPath: path, name: path.split('/').pop() },
+		_: { status, assignees, labels, weight, due, start, parent, prio, effort, comps, points, customer, milestone, iteration, desc, extra }
 	};
 	items.set(id, raw);
 	return id;
@@ -231,6 +237,94 @@ makeItem({ path: 'acme/platform/web', title: 'Fix the pricing page layout on Saf
 makeItem({ path: 'acme/platform/web', title: 'Old onboarding tour', parent: E2, prio: 'Low', status: S.wont, closedDays: 5 });
 makeItem({ path: 'acme/platform/data', title: 'Columnar storage spike', parent: E4, prio: 'Low', effort: 'Medium', status: S.done, closedDays: 20 });
 
+// FAKE_GITLAB_YEAR=1: a year of history for /wrapped (the year in review): issues closed and
+// canceled since 1 January, two epics that landed, merged merge requests, reactions, comments.
+// Off by default, so the board's own demo, screenshots and smoke tests stay as they are.
+const mergeRequests = [];
+if (process.env.FAKE_GITLAB_YEAR) {
+	let s2 = 11;
+	const r2 = () => ((s2 = (s2 * 48271) % 2147483647) / 2147483647);
+	const pick = (list) => list[Math.floor(r2() * list.length)];
+	const now = new Date(NOW);
+	const year = now.getFullYear();
+	// A busy spring and autumn, a quiet July and December
+	const monthWeight = [5, 6, 9, 8, 7, 6, 3, 5, 8, 11, 9, 4];
+	// Thursday is the team's day; few weekend closes
+	const dayWeight = [0.4, 1, 1.1, 1.2, 1.5, 1.1, 0.3];
+	const hours = [9, 9, 10, 10, 10, 11, 11, 13, 13, 14, 14, 14, 15, 15, 16, 16, 17, 18, 21, 23, 0];
+	function closeTime() {
+		for (;;) {
+			const m = (() => {
+				let t = r2() * monthWeight.reduce((a, b) => a + b, 0);
+				for (let i = 0; i < 12; i++) if ((t -= monthWeight[i]) < 0) return i;
+				return 11;
+			})();
+			const d = new Date(year, m, 1 + Math.floor(r2() * 31), pick(hours), Math.floor(r2() * 60));
+			if (d.getMonth() !== m || d.getTime() > NOW - 3600_000) continue;
+			if (r2() > dayWeight[d.getDay()] / 1.5) continue;
+			return d;
+		}
+	}
+	const SSO = makeItem({ type: 'Epic', path: 'acme/platform', title: 'Single sign-on for enterprise', createdIso: new Date(year - 1, 10, 3).toISOString(), closedIso: new Date(year, 5, 12, 15, 4).toISOString(), status: S.done });
+	const MOB = makeItem({ type: 'Epic', path: 'acme/platform', title: 'Mobile app 1.0', createdIso: new Date(year, 1, 2).toISOString(), closedIso: new Date(year, 8, 25, 11, 30).toISOString(), status: S.done });
+	const epicsFor = [E1, E1, E2, E3, E4, SSO, SSO, MOB, MOB, MOB, null, null];
+	const featureLabel = { id: 'gid://gitlab/GroupLabel/307', title: 'feature', color: '#1f75cb' };
+	group.labels.nodes.push(featureLabel);
+	labelsById[featureLabel.id] = featureLabel;
+	const LBL = { feature: featureLabel.id, api: 'gid://gitlab/GroupLabel/302', web: 'gid://gitlab/GroupLabel/303', data: 'gid://gitlab/GroupLabel/305', debt: 'gid://gitlab/GroupLabel/306' };
+	const bug = 'gid://gitlab/GroupLabel/301';
+	const verbs = ['Fix', 'Add', 'Improve', 'Refactor', 'Remove', 'Speed up', 'Document', 'Migrate', 'Test'];
+	const things = ['login redirect loop', 'invoice PDF export', 'search ranking', 'flaky checkout test', 'rate limiter', 'settings page', 'webhook retries', 'SSO metadata parsing', 'push notifications', 'nightly import', 'audit log filters', 'mobile tab bar', 'dark mode contrast', 'CSV encoding', 'session timeout'];
+	const paths = ['acme/platform/api', 'acme/platform/api', 'acme/platform/web', 'acme/platform/data'];
+	const emojiPool = ['thumbsup', 'thumbsup', 'thumbsup', 'tada', 'tada', 'rocket', 'heart', 'eyes', 'fire', '100'];
+	for (let n = 0; n < 240; n++) {
+		const closed = closeTime();
+		// Most issues take days, some minutes, a few over a year
+		const ageDays = r2() < 0.08 ? r2() * 0.02 : r2() < 0.06 ? 300 + r2() * 400 : Math.pow(r2(), 2) * 45 + 0.2;
+		const created = new Date(closed.getTime() - ageDays * 86_400_000);
+		// The team moved to acme/platform in July: earlier work lives in the old group
+		const path = closed.getMonth() < 6 ? `${LEGACY_GROUP}/app` : pick(paths);
+		const who = people[Math.floor(Math.pow(r2(), 1.4) * people.length)];
+		const pair = r2() < 0.12 ? [who, people[(people.indexOf(who) + 1) % people.length]] : [who];
+		const canceled = r2() < 0.09;
+		const isBug = r2() < 0.35;
+		makeItem({
+			path,
+			title: `${pick(verbs)} ${pick(things)}`,
+			parent: closed.getMonth() < 6 ? null : pick(epicsFor),
+			status: canceled ? S.wont : S.done,
+			assignees: pair,
+			labels: [isBug ? bug : LBL.feature, path.endsWith('api') ? LBL.api : path.endsWith('web') ? LBL.web : LBL.data, ...(r2() < 0.15 ? [LBL.debt] : [])],
+			createdIso: created.toISOString(),
+			closedIso: closed.toISOString(),
+			extra: {
+				author: pick(people),
+				closedBy: canceled ? people[2] : who,
+				emoji: Array.from({ length: Math.floor(Math.pow(r2(), 3) * 9) }, () => pick(emojiPool)),
+				discussions: Math.floor(Math.pow(r2(), 2.5) * 14),
+				spent: r2() < 0.4 ? Math.round(r2() * 12) * 3600 : 0,
+				mrs: canceled ? 0 : r2() < 0.7 ? 1 : 0,
+				blocking: r2() < 0.1 ? 1 + Math.floor(r2() * 3) : 0
+			}
+		});
+	}
+	// Show-stealers: the most-discussed and most-loved issues, and the oldest one still open
+	makeItem({ path: 'acme/platform/api', title: 'Should we rewrite the billing service in Rust?', status: S.wont, assignees: [people[0]], labels: [LBL.debt], createdIso: new Date(year, 2, 4, 10).toISOString(), closedIso: new Date(year, 4, 20, 16, 40).toISOString(), extra: { author: people[3], closedBy: people[2], discussions: 47, emoji: ['eyes', 'eyes', 'fire', 'thumbsup'] } });
+	makeItem({ path: 'acme/platform/web', title: 'Dark mode', status: S.done, assignees: [people[1]], labels: [LBL.feature, LBL.web], parent: MOB, createdIso: new Date(year - 1, 6, 1).toISOString(), closedIso: new Date(year, 9, 9, 14, 2).toISOString(), extra: { author: people[4], emoji: ['thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'thumbsup', 'heart', 'heart', 'tada', 'tada', 'tada'], discussions: 12, mrs: 2 } });
+	makeItem({ path: 'acme/platform/api', title: 'Upgrade to the new major version of the ORM', status: S.todo, labels: [LBL.debt, LBL.api], createdIso: new Date(year - 3, 3, 17).toISOString(), extra: { author: people[0], discussions: 9, emoji: ['eyes'] } });
+	for (let n = 0; n < 30; n++) {
+		makeItem({ path: pick(paths), title: `${pick(verbs)} ${pick(things)}`, status: pick([S.todo, S.todo, S.triage, S.doing]), assignees: r2() < 0.5 ? [pick(people)] : [], labels: [LBL.feature], createdIso: closeTime().toISOString(), extra: { author: pick(people) } });
+	}
+	for (let n = 0; n < 380; n++) {
+		const author = people[Math.floor(Math.pow(r2(), 1.3) * people.length)];
+		const additions = Math.round(Math.pow(r2(), 3) * 900) + 3;
+		const deletions = author === people[3] ? Math.round(r2() * 1400) : Math.round(Math.pow(r2(), 3) * 500);
+		const mergedAt = closeTime();
+		mergeRequests.push({ group: mergedAt.getMonth() < 6 ? LEGACY_GROUP : GROUP_PATH, mergedAt: mergedAt.toISOString(), author, diffStatsSummary: { additions, deletions }, timeToMerge: Math.round((2 + Math.pow(r2(), 2) * 70) * 3600) });
+	}
+	mergeRequests.sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
+}
+
 // ---- Rendering raw items in GitLab's shape ------------------------------------------------------
 
 function render(raw) {
@@ -284,8 +378,18 @@ function render(raw) {
 		}
 		widgets.push({ type: 'CUSTOM_FIELDS', customFieldValues: cfv });
 	}
+	// Read by /wrapped (the year in review); the board's own query doesn't ask for them
+	const x = d.extra ?? {};
+	widgets.push(
+		{ type: 'AWARD_EMOJI', upvotes: (x.emoji ?? []).filter((e) => e === 'thumbsup').length, downvotes: 0, awardEmoji: { nodes: (x.emoji ?? []).map((name) => ({ name })) } },
+		{ type: 'TIME_TRACKING', totalTimeSpent: x.spent ?? 0, timeEstimate: null },
+		{ type: 'DEVELOPMENT', closingMergeRequestsCount: x.mrs ?? 0 },
+		{ type: 'LINKED_ITEMS', blockingCount: x.blocking ?? 0 }
+	);
+	const author = users[x.author ?? d.assignees[0] ?? people[0]] ?? null;
+	const closedBy = raw.state === 'CLOSED' ? (users[x.closedBy ?? d.assignees[0] ?? people[0]] ?? null) : null;
 	const { _, ...rest } = raw;
-	return { ...rest, widgets, userPermissions: permissionsFor(raw) };
+	return { ...rest, author, closedBy, userDiscussionsCount: x.discussions ?? 0, widgets, userPermissions: permissionsFor(raw) };
 }
 
 /** The demo user may delete everything, except items with "[forbid]" in the title (like a non-Owner). */
@@ -502,17 +606,48 @@ const server = createServer(async (req, res) => {
 					return json(res, 200, { data: caps });
 				case 'BoardSchema':
 					return json(res, 200, { data: schema });
+				case 'WrappedCapabilities':
+					return json(res, 200, {
+						data: {
+							workItem: { fields: ['author', 'closedBy', 'userDiscussionsCount'].map((name) => ({ name })) },
+							awardEmoji: { name: 'WorkItemWidgetAwardEmoji' },
+							timeTracking: { fields: [{ name: 'totalTimeSpent' }] },
+							development: { fields: [{ name: 'closingMergeRequestsCount' }] },
+							linkedItems: { fields: [{ name: 'blockingCount' }] },
+							mergeRequests: { fields: [{ name: 'count' }, { name: 'totalTimeToMerge' }] }
+						}
+					});
+				case 'WrappedMergeRequests': {
+					const from = Date.parse(v.mergedAfter);
+					const to = Date.parse(v.mergedBefore);
+					const all = mergeRequests.filter((m) => m.group === v.fullPath && Date.parse(m.mergedAt) >= from && Date.parse(m.mergedAt) < to);
+					const start = v.after ? Number(v.after) : 0;
+					const page = all.slice(start, start + v.first);
+					const more = start + v.first < all.length;
+					const conn = {
+						count: all.length,
+						totalTimeToMerge: all.reduce((n, m) => n + m.timeToMerge, 0),
+						pageInfo: { hasNextPage: more, endCursor: more ? String(start + v.first) : null },
+						nodes: page.map(({ mergedAt, author, diffStatsSummary }) => ({ mergedAt, author: users[author], diffStatsSummary }))
+					};
+					return json(res, 200, { data: { group: { mergeRequests: conn } } });
+				}
 				case 'BoardGroupWorkItems':
-				case 'BoardProjectWorkItems': {
+				case 'BoardProjectWorkItems':
+				case 'WrappedGroupWorkItems':
+				case 'WrappedProjectWorkItems': {
 					const want = v.state === 'closed' ? 'CLOSED' : 'OPEN';
+					const groupWide = op === 'BoardGroupWorkItems' || op === 'WrappedGroupWorkItems';
+					// A group query lists that group's items: acme/legacy (FAKE_GITLAB_YEAR) is a group of its own
+					const groupOf = (r) => (r.namespace.fullPath.startsWith(`${LEGACY_GROUP}/`) ? LEGACY_GROUP : GROUP_PATH);
 					const all = [...items.values()]
-						.filter((r) => r.state === want && (op === 'BoardGroupWorkItems' || r.namespace.fullPath === v.fullPath))
+						.filter((r) => r.state === want && (groupWide ? groupOf(r) === (v.fullPath ?? GROUP_PATH) : r.namespace.fullPath === v.fullPath))
 						.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 					const start = v.after ? Number(v.after) : 0;
 					const page = all.slice(start, start + v.first);
 					const more = start + v.first < all.length;
 					const conn = { pageInfo: { hasNextPage: more, endCursor: more ? String(start + v.first) : null }, nodes: page.map(render) };
-					return json(res, 200, { data: { [op === 'BoardGroupWorkItems' ? 'group' : 'project']: { workItems: conn } } });
+					return json(res, 200, { data: { [groupWide ? 'group' : 'project']: { workItems: conn } } });
 				}
 				case 'BoardDescription': {
 					const raw = items.get(v.id);

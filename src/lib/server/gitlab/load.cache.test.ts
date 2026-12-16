@@ -148,6 +148,23 @@ describe('invalidateSchemas (a label changed from the board)', () => {
 		expect(g.calls.BoardSchema).toBe(4);
 	});
 
+	it('applies to a load that started in the same millisecond (it may have read the old schema)', async () => {
+		const g = gitlab();
+		let release!: () => void;
+		g.state.hold = new Promise((r) => (release = r));
+		// A load starts and reads the schema; its items are still on their way
+		const running = loadBoard(user);
+		// (Not vi.waitFor: with fake timers it moves the clock, and the point is that it doesn't move)
+		while (!g.calls.BoardSchema) await new Promise((r) => setTimeout(r, 1));
+		// The label is renamed and the schemas invalidated, all within the same millisecond
+		g.state.bug = 'defect';
+		invalidateSchemas();
+		const next = labelNames(user);
+		release();
+		await running;
+		expect(await next).toContain('defect');
+	});
+
 	it('also applies within FRESH_MIN_MS of a Refresh', async () => {
 		const g = gitlab();
 		await loadBoard(user, { fresh: true });

@@ -456,10 +456,11 @@ export async function loadBoard(session: Session, opts: { fresh?: boolean } = {}
 	}
 
 	let running = inFlight.get(key);
-	if (!running || (fresh && !running.fresh) || running.at < schemaEpoch) {
+	if (!running || (fresh && !running.fresh) || running.at <= schemaEpoch) {
 		// A Refresh while a normal load runs waits for it, then loads again with the schema: the
 		// running load may have read the schema from the cache before GitLab changed. The same for
-		// a load that started before a label changed (invalidateSchemas).
+		// a load that started before a label changed (invalidateSchemas), or in the same millisecond:
+		// like schemaFresh, a tie counts as out of date, since that load may have read the old schema.
 		const before = running?.p.catch(() => undefined);
 		const p = (before ? before.then(() => fetchAll(session, cfg, key, fresh)) : fetchAll(session, cfg, key, fresh)).finally(() => {
 			if (inFlight.get(key)?.p === p) inFlight.delete(key);

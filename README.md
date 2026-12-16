@@ -175,6 +175,10 @@ node scripts/fake-gitlab.mjs &                     # http://localhost:4010
 
 `FAKE_GITLAB_EXTRA=60 node scripts/fake-gitlab.mjs` adds 60 generic issues (spread over every priority,
 effort, weight and status), to see how views and matrices look with real volume.
+`FAKE_GITLAB_YEAR=1` adds a year of history (closed and canceled issues, two landed epics, merged merge
+requests, reactions and comments) for the team's year in review at `/wrapped`. Nothing in the board links
+there; it's an easter egg. `/wrapped/2025` shows an earlier year. The fake team moved groups in July: the first
+half of its year is in `acme/legacy`, so set `WRAPPED_GROUPS=acme/legacy` to see all of it.
 
 ## Environment variables
 
@@ -196,6 +200,7 @@ effort, weight and status), to see how views and matrices look with real volume.
 | `WRITE_RATE_PER_MINUTE` | `60` | Writes per signed-in user per minute. |
 | `GITLAB_ITEMS_MODE` | `group` | `group`: one `group.workItems(includeDescendants)` query. `projects`: one query per project, if your GitLab's group query doesn't return project issues (the introspection script tells you). |
 | `GITLAB_LABEL_FILTER` | | Only items that have ALL these labels (comma-separated titles). |
+| `WRAPPED_GROUPS` | | More groups (paths or numeric ids, comma-separated) whose issues and merge requests count in the year in review at `/wrapped`, e.g. the groups a team used before moving to `GITLAB_GROUP`. Each is read with its subgroups; one inside another on the list is read once. The board never shows them. Read with each viewer's own token (the kiosk's `GITLAB_TOKEN`, `read_api` is enough): a group someone can't see is left out with a note. |
 | `BOARD_VERSION` | git commit | **Build time.** The version shown at the bottom of the sidebar. By default the short commit hash of the checkout being built (`-dirty` if it has uncommitted changes); set it when building without a `.git` directory, e.g. `BOARD_VERSION=$(git rev-parse --short HEAD) npm run build`, or the Docker build arg (see [Docker](#docker)). |
 
 ## Sign-in and token scopes
