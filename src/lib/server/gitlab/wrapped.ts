@@ -13,7 +13,7 @@ import { ConfigError, serverConfig, type ServerConfig } from '../config';
 import type { Session } from '../session';
 import { credentialFor, GitLabError, graphql, groupLabelFor, groupPath, viewerKey, type Credential } from './client';
 import { capabilities, fetchConnection, inParallel, loadBoard } from './load';
-import { avatarUrl, safeUrl } from './normalize';
+import { avatarUrl, safeUrl, statusCategory } from './normalize';
 import {
 	parseWrappedCapabilities,
 	WRAPPED_CAPABILITIES,
@@ -47,7 +47,7 @@ interface RawWidget {
 	assignees?: { nodes?: (RawUser | null)[] | null } | null;
 	labels?: { nodes?: ({ id?: string; title?: string; color?: string | null } | null)[] | null } | null;
 	parent?: { id?: string; title?: string | null; workItemType?: { name?: string } | null } | null;
-	status?: { id?: string } | null;
+	status?: { id?: string; category?: string | null } | null;
 	upvotes?: number | null;
 	awardEmoji?: { nodes?: ({ name?: string } | null)[] | null } | null;
 	totalTimeSpent?: number | null;
@@ -124,7 +124,7 @@ export function normalizeWrapped(
 	raw: RawWrappedItem[],
 	mrs: { first: RawMergeRequests | null; nodes: NonNullable<RawMergeRequests['nodes']>; capped: boolean } | null,
 	ctx: NormalizeContext
-): Omit<WrappedData, 'groupLabel' | 'warnings'> {
+): Omit<WrappedData, 'groupLabel' | 'groups' | 'warnings'> {
 	const { caps } = ctx;
 	const start = Date.UTC(ctx.year, 0, 1) - MARGIN_MS;
 	const people = new Map<string, WrappedPerson>();
@@ -132,7 +132,7 @@ export function normalizeWrapped(
 	const projects = new Map<string, { id: string; name: string }>();
 	const epics = new Map<string, { id: string; title: string }>();
 	const projectByPath = new Map(ctx.registry.projects.map((p) => [p.fullPath, p]));
-	const statusCategory = new Map(
+	const categoryOf = new Map(
 		(ctx.registry.fields.find((f) => f.key === 'native:status')?.options ?? []).map((o) => [o.id, o.category])
 	);
 
@@ -174,7 +174,9 @@ export function normalizeWrapped(
 			projectId = project?.id ?? path;
 			projects.set(projectId, { id: projectId, name: project?.name ?? r.namespace?.name ?? path });
 		}
-		const cat = statusCategory.get(w('STATUS')?.status?.id ?? '');
+		// The item's own category; else the board's statuses (an older GitLab without categories)
+		const status = w('STATUS')?.status;
+		const cat = statusCategory(status?.category) ?? categoryOf.get(status?.id ?? '');
 		const award = w('AWARD_EMOJI');
 		items.push({
 			id: r.id,
@@ -260,10 +262,12 @@ export function normalizeWrapped(
 
 // ---- Loading ------------------------------------------------------------------------------------
 
-async function fetchMergeRequests(cfg: ServerConfig, cred: Credential, w: WrappedCapabilities, year: number) {
+type RawMrs = { first: RawMergeRequests | null; nodes: NonNullable<RawMergeRequests['nodes']>; capped: boolean };
+
+async function fetchMergeRequests(cfg: ServerConfig, cred: Credential, w: WrappedCapabilities, group: string, year: number): Promise<RawMrs> {
 	const query = wrappedMergeRequestsQuery(w);
 	const vars = {
-		fullPath: cfg.group,
+		fullPath: group,
 		mergedAfter: new Date(Date.UTC(year, 0, 1) - MARGIN_MS).toISOString(),
 		mergedBefore: new Date(Date.UTC(year + 1, 0, 1) + MARGIN_MS).toISOString()
 	};
@@ -286,6 +290,32 @@ async function fetchMergeRequests(cfg: ServerConfig, cred: Credential, w: Wrappe
 	return { first, nodes, capped: !!first };
 }
 
+/** Several groups' merge requests as one: counts and times added up. */
+export function mergeMrs(list: (RawMrs | null)[]): RawMrs | null {
+	const got = list.filter((m): m is RawMrs => !!m?.first);
+	if (!got.length) return null;
+	const times = got.map((m) => m.first?.totalTimeToMerge).filter((t): t is number => typeof t === 'number');
+	return {
+		first: {
+			count: got.reduce((n, m) => n + (m.first?.count ?? m.nodes.length), 0),
+			totalTimeToMerge: times.length === got.length ? times.reduce((a, b) => a + b, 0) : null
+		},
+		nodes: got.flatMap((m) => m.nodes),
+		capped: got.some((m) => m.capped)
+	};
+}
+
+/**
+ * The groups to read: GITLAB_GROUP first, then WRAPPED_GROUPS. Every group is read with its
+ * subgroups, so a group inside another one on the list is dropped (it would count twice), and so
+ * is a repeat.
+ */
+export function groupsToRead(main: string, extra: string[]): string[] {
+	const all = [main, ...extra.filter((g) => g !== main)];
+	const unique = all.filter((g, i) => all.indexOf(g) === i);
+	return unique.filter((g) => !unique.some((o) => o !== g && g.toLowerCase().startsWith(`${o.toLowerCase()}/`)));
+}
+
 async function fetchWrapped(session: Session, baseCfg: ServerConfig, year: number): Promise<WrappedData> {
 	// The board's own load gives the field registry (status categories, project names), from its cache
 	const board = await loadBoard(session);
@@ -298,11 +328,25 @@ async function fetchWrapped(session: Session, baseCfg: ServerConfig, year: numbe
 	const cfg: ServerConfig = { ...baseCfg, group: await groupPath(baseCfg, cred) };
 	const [c, w] = await Promise.all([capabilities(cfg, cred), wrappedCapabilities(cfg, cred)]);
 	const stopBefore = Date.UTC(year, 0, 1) - MARGIN_MS;
+	const warnings: string[] = [];
 
-	type Task = () => Promise<{ state: 'opened' | 'closed'; nodes: RawWrappedItem[]; capped: boolean }>;
+	// WRAPPED_GROUPS: numeric ids become paths; a group this viewer can't see is left out, with a note
+	const extra: string[] = [];
+	for (const g of cfg.wrappedGroups) {
+		try {
+			extra.push(await groupPath({ ...cfg, group: g }, cred));
+		} catch (err) {
+			if (!(err instanceof GitLabError) || (err.status !== 404 && err.status !== 403)) throw err;
+			warnings.push(`Group ${g} was left out: it doesn't exist, or you can't see it.`);
+		}
+	}
+	const groups = groupsToRead(cfg.group, extra);
+
+	type Result = { group: string; state: 'opened' | 'closed'; nodes: RawWrappedItem[]; capped: boolean };
 	const list =
-		(query: string, root: 'group' | 'project', path: string, state: 'opened' | 'closed'): Task =>
-		async () => ({
+		(query: string, root: 'group' | 'project', path: string, state: 'opened' | 'closed', group: string) =>
+		async (): Promise<Result> => ({
+			group,
 			state,
 			...((await fetchConnection(cfg, cred, query, root, path, state, state === 'closed' ? stopBefore : null)) as unknown as {
 				nodes: RawWrappedItem[];
@@ -310,31 +354,38 @@ async function fetchWrapped(session: Session, baseCfg: ServerConfig, year: numbe
 			})
 		});
 	const gq = wrappedGroupWorkItemsQuery(c, w);
-	const tasks: Task[] = [list(gq, 'group', cfg.group, 'opened'), list(gq, 'group', cfg.group, 'closed')];
+	const tasks = groups.flatMap((g) => [list(gq, 'group', g, 'opened', g), list(gq, 'group', g, 'closed', g)]);
 	if (cfg.itemsMode !== 'group') {
-		// Project mode: the group list gives the epics, each project its issues and tasks
+		// Project mode (GITLAB_GROUP only): the group list gives the epics, each project its issues and tasks
 		const pq = wrappedProjectWorkItemsQuery(c, w);
-		for (const p of board.registry.projects) tasks.push(list(pq, 'project', p.fullPath, 'opened'), list(pq, 'project', p.fullPath, 'closed'));
+		for (const p of board.registry.projects)
+			tasks.push(list(pq, 'project', p.fullPath, 'opened', cfg.group), list(pq, 'project', p.fullPath, 'closed', cfg.group));
 	}
-	const mrP = fetchMergeRequests(cfg, cred, w, year).catch((err) => {
-		// Merge requests are a bonus: no access to repositories, or an older GitLab, leaves them out
-		console.warn('[wrapped] merge requests not loaded:', err instanceof Error ? err.message : err);
-		return null;
-	});
+	const mrP = Promise.all(
+		groups.map((g) =>
+			fetchMergeRequests(cfg, cred, w, g, year).catch((err) => {
+				// Merge requests are a bonus: no access to repositories, or an older GitLab, leaves them out
+				console.warn('[wrapped] merge requests not loaded for', g, err instanceof Error ? err.message : err);
+				return null;
+			})
+		)
+	).then(mergeMrs);
 	const results = await inParallel(tasks, cfg.itemsMode === 'group' ? 2 : 3);
 	const mrs = await mrP;
 
+	// A group that gave nothing (a path GitLab doesn't know, or one this viewer can't see) only gets a note
+	const empty = new Set(groups.slice(1).filter((g) => !results.some((r) => r.group === g && r.nodes.length)));
+	for (const g of empty) warnings.push(`Nothing was found in group ${g}: it may be empty, or you can't see it.`);
 	const data = normalizeWrapped(
 		results.flatMap((r) => r.nodes),
 		mrs,
 		{ year, gitlabUrl: cfg.gitlabUrl, registry: board.registry, caps: w, labelFilter: cfg.labelFilter }
 	);
-	const warnings: string[] = [];
 	if (results.some((r) => r.capped && r.state === 'closed'))
-		warnings.push(`Only the ${cfg.itemsMax} most recently updated closed items were loaded, so the earliest months may be missing some.`);
+		warnings.push(`Only the ${cfg.itemsMax} most recently updated closed items per group were loaded, so the earliest months may be missing some.`);
 	if (data.mergeRequests?.capped)
-		warnings.push(`Lines of code and merge request authors are from the ${MR_MAX} most recent merge requests.`);
-	return { ...data, groupLabel: groupLabelFor(cfg), warnings };
+		warnings.push(`Lines of code and merge request authors are from the ${MR_MAX} most recent merge requests per group.`);
+	return { ...data, groupLabel: groupLabelFor(cfg), groups: groups.filter((g) => !empty.has(g)), warnings };
 }
 
 const cache = new Map<string, { at: number; data: WrappedData }>();

@@ -645,7 +645,7 @@ fragment WrappedWorkItem on WorkItem {
     ... on WorkItemWidgetAssignees { assignees { nodes { id username name avatarUrl } } }
     ... on WorkItemWidgetLabels { labels { nodes { id title color } } }
     ... on WorkItemWidgetHierarchy { parent { id title workItemType { name } } }
-    ${c.status ? '... on WorkItemWidgetStatus { status { id } }' : ''}
+    ${c.status ? `... on WorkItemWidgetStatus { status { id${c.statusCategory ? ' category' : ''} } }` : ''}
     ${w.awardEmoji ? '... on WorkItemWidgetAwardEmoji { upvotes awardEmoji(first: 50) { nodes { name } } }' : ''}
     ${w.timeTracking ? '... on WorkItemWidgetTimeTracking { totalTimeSpent }' : ''}
     ${w.closingMrs ? '... on WorkItemWidgetDevelopment { closingMergeRequestsCount }' : ''}

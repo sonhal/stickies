@@ -44,6 +44,7 @@ function data(items: WrappedItem[], over: Partial<WrappedData> = {}): WrappedDat
 	return {
 		year: 2026,
 		groupLabel: 'Team',
+		groups: ['team'],
 		items,
 		people: [
 			{ id: 'u1', name: 'Ada', username: 'ada', avatarUrl: null },

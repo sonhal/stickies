@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldRegistry } from '$lib/fields/types';
-import { normalizeWrapped, validYear, type RawWrappedItem } from './wrapped';
+import { groupsToRead, mergeMrs, normalizeWrapped, validYear, type RawWrappedItem } from './wrapped';
 
 const caps = { author: true, closedBy: true, discussions: true, awardEmoji: true, timeTracking: true, closingMrs: true, blocking: true, timeToMerge: true };
 const registry = {
@@ -77,6 +77,11 @@ describe('normalizeWrapped', () => {
 		expect(out.mergeRequests).toBeNull();
 	});
 
+	it("the item's own status category wins (statuses of groups the board doesn't load)", () => {
+		const out = normalizeWrapped([raw({ widgets: [{ type: 'STATUS', status: { id: 'other-group-status', category: 'CANCELED' } }] })], null, ctx);
+		expect(out.items[0].outcome).toBe('canceled');
+	});
+
 	it('a canceled status is canceled; a closed item without a status is done', () => {
 		const out = normalizeWrapped(
 			[raw({ id: 'a', widgets: [{ type: 'STATUS', status: { id: 's-wont' } }] }), raw({ id: 'b', widgets: [] })],
@@ -143,5 +148,23 @@ describe('validYear', () => {
 		[null, null]
 	])('%s → %s', (text, want) => {
 		expect(validYear(text, now)).toBe(want);
+	});
+});
+
+describe('more groups (WRAPPED_GROUPS)', () => {
+	it('reads each group once, and not a group inside another one on the list', () => {
+		expect(groupsToRead('acme/platform', ['old-team', 'acme/platform', 'acme/platform/legacy', 'old-team', 'Old-Team/sub'])).toEqual([
+			'acme/platform',
+			'old-team'
+		]);
+		expect(groupsToRead('acme/platform/new', ['acme'])).toEqual(['acme']);
+	});
+
+	it('adds up merge requests across groups', () => {
+		const one = { first: { count: 3, totalTimeToMerge: 60 }, nodes: [{ mergedAt: '2026-01-01T00:00:00Z' }], capped: false };
+		const two = { first: { count: 2, totalTimeToMerge: 40 }, nodes: [{ mergedAt: '2026-02-01T00:00:00Z' }], capped: true };
+		expect(mergeMrs([one, null, two])).toEqual({ first: { count: 5, totalTimeToMerge: 100 }, nodes: [...one.nodes, ...two.nodes], capped: true });
+		expect(mergeMrs([one, { ...two, first: { count: 2, totalTimeToMerge: null } }])?.first?.totalTimeToMerge).toBeNull();
+		expect(mergeMrs([null])).toBeNull();
 	});
 });

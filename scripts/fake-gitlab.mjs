@@ -104,6 +104,8 @@ const COMP = fieldsById['gid://gitlab/Issuables::CustomField/9'];
 
 /** The group every fake epic lives in */
 const GROUP_PATH = 'acme/platform';
+/** FAKE_GITLAB_YEAR: the group the team used before moving to acme/platform (try WRAPPED_GROUPS=acme/legacy) */
+const LEGACY_GROUP = 'acme/legacy';
 
 /** Raw items, in GitLab's shape, keyed by id */
 const items = new Map();
@@ -112,6 +114,7 @@ let nextId = 2000;
 
 function makeItem({ type = 'Issue', path, title, desc = '', status, assignees = [], labels = [], weight = null, due = null, start = null, parent = null, prio, effort, comps = [], points = null, customer = null, milestone = null, iteration = null, closedDays = null, updatedDays = 1, createdIso = null, closedIso = null, extra = {} }) {
 	const id = `gid://gitlab/WorkItem/${nextId++}`;
+	nextIid[path] ??= 1;
 	const iid = nextIid[path]++;
 	const isEpic = type === 'Epic';
 	const closed = closedDays !== null || closedIso !== null;
@@ -129,7 +132,9 @@ function makeItem({ type = 'Issue', path, title, desc = '', status, assignees = 
 		workItemType: { id: typesByName[type].id, name: type },
 		namespace: isEpic
 			? { id: 'gid://gitlab/Group/9', fullPath: path, name: 'Platform' }
-			: { id: `gid://gitlab/Namespaces::ProjectNamespace/${projects[path].id.split('/').pop()}`, fullPath: path, name: projects[path].name },
+			: projects[path]
+				? { id: `gid://gitlab/Namespaces::ProjectNamespace/${projects[path].id.split('/').pop()}`, fullPath: path, name: projects[path].name }
+				: { id: `gid://gitlab/Namespaces::ProjectNamespace/${path}`, fullPath: path, name: path.split('/').pop() },
 		_: { status, assignees, labels, weight, due, start, parent, prio, effort, comps, points, customer, milestone, iteration, desc, extra }
 	};
 	items.set(id, raw);
@@ -277,7 +282,8 @@ if (process.env.FAKE_GITLAB_YEAR) {
 		// Most issues take days, some minutes, a few over a year
 		const ageDays = r2() < 0.08 ? r2() * 0.02 : r2() < 0.06 ? 300 + r2() * 400 : Math.pow(r2(), 2) * 45 + 0.2;
 		const created = new Date(closed.getTime() - ageDays * 86_400_000);
-		const path = pick(paths);
+		// The team moved to acme/platform in July: earlier work lives in the old group
+		const path = closed.getMonth() < 6 ? `${LEGACY_GROUP}/app` : pick(paths);
 		const who = people[Math.floor(Math.pow(r2(), 1.4) * people.length)];
 		const pair = r2() < 0.12 ? [who, people[(people.indexOf(who) + 1) % people.length]] : [who];
 		const canceled = r2() < 0.09;
@@ -285,7 +291,7 @@ if (process.env.FAKE_GITLAB_YEAR) {
 		makeItem({
 			path,
 			title: `${pick(verbs)} ${pick(things)}`,
-			parent: pick(epicsFor),
+			parent: closed.getMonth() < 6 ? null : pick(epicsFor),
 			status: canceled ? S.wont : S.done,
 			assignees: pair,
 			labels: [isBug ? bug : LBL.feature, path.endsWith('api') ? LBL.api : path.endsWith('web') ? LBL.web : LBL.data, ...(r2() < 0.15 ? [LBL.debt] : [])],
@@ -313,7 +319,8 @@ if (process.env.FAKE_GITLAB_YEAR) {
 		const author = people[Math.floor(Math.pow(r2(), 1.3) * people.length)];
 		const additions = Math.round(Math.pow(r2(), 3) * 900) + 3;
 		const deletions = author === people[3] ? Math.round(r2() * 1400) : Math.round(Math.pow(r2(), 3) * 500);
-		mergeRequests.push({ mergedAt: closeTime().toISOString(), author, diffStatsSummary: { additions, deletions }, timeToMerge: Math.round((2 + Math.pow(r2(), 2) * 70) * 3600) });
+		const mergedAt = closeTime();
+		mergeRequests.push({ group: mergedAt.getMonth() < 6 ? LEGACY_GROUP : GROUP_PATH, mergedAt: mergedAt.toISOString(), author, diffStatsSummary: { additions, deletions }, timeToMerge: Math.round((2 + Math.pow(r2(), 2) * 70) * 3600) });
 	}
 	mergeRequests.sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
 }
@@ -613,7 +620,7 @@ const server = createServer(async (req, res) => {
 				case 'WrappedMergeRequests': {
 					const from = Date.parse(v.mergedAfter);
 					const to = Date.parse(v.mergedBefore);
-					const all = mergeRequests.filter((m) => Date.parse(m.mergedAt) >= from && Date.parse(m.mergedAt) < to);
+					const all = mergeRequests.filter((m) => m.group === v.fullPath && Date.parse(m.mergedAt) >= from && Date.parse(m.mergedAt) < to);
 					const start = v.after ? Number(v.after) : 0;
 					const page = all.slice(start, start + v.first);
 					const more = start + v.first < all.length;
@@ -631,8 +638,10 @@ const server = createServer(async (req, res) => {
 				case 'WrappedProjectWorkItems': {
 					const want = v.state === 'closed' ? 'CLOSED' : 'OPEN';
 					const groupWide = op === 'BoardGroupWorkItems' || op === 'WrappedGroupWorkItems';
+					// A group query lists that group's items: acme/legacy (FAKE_GITLAB_YEAR) is a group of its own
+					const groupOf = (r) => (r.namespace.fullPath.startsWith(`${LEGACY_GROUP}/`) ? LEGACY_GROUP : GROUP_PATH);
 					const all = [...items.values()]
-						.filter((r) => r.state === want && (groupWide || r.namespace.fullPath === v.fullPath))
+						.filter((r) => r.state === want && (groupWide ? groupOf(r) === (v.fullPath ?? GROUP_PATH) : r.namespace.fullPath === v.fullPath))
 						.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 					const start = v.after ? Number(v.after) : 0;
 					const page = all.slice(start, start + v.first);

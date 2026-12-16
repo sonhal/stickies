@@ -156,7 +156,7 @@
 	<div class="blob b1"></div>
 	<div class="blob b2"></div>
 	<div class="center">
-		<p class="kicker rise">{data.groupLabel}</p>
+		<p class="kicker rise">{data.groupLabel}{data.groups.length > 1 ? ` + ${data.groups.length - 1} more group${data.groups.length > 2 ? 's' : ''}` : ''}</p>
 		<h1 class="mega rise d1">Wrapped</h1>
 		<p class="year rise d2">{data.year}</p>
 		<p class="lead rise d3">A year of issues, merges and late-night fixes. Let’s rewind.</p>

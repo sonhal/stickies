@@ -69,6 +69,8 @@ export interface WrappedMergeRequests {
 export interface WrappedData {
 	year: number;
 	groupLabel: string;
+	/** Every group read: GITLAB_GROUP first, then WRAPPED_GROUPS */
+	groups: string[];
 	items: WrappedItem[];
 	people: WrappedPerson[];
 	labels: { id: string; label: string; color: string | null }[];
