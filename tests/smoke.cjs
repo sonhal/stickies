@@ -267,6 +267,44 @@ step('matrix canvas: double-click empty space, type a title, Enter creates an is
 	await p.setViewportSize(size);
 });
 
+step('matrix canvas: a GitLab that skips custom fields and status on create still gets them (follow-up update)', async (p) => {
+	const quirk = (on) => fetch(`${FAKE}/__quirks`, { method: 'POST', body: JSON.stringify({ createSkipsWidgets: on }) });
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await quirk(true);
+	try {
+		await open(p, '/p/priority-effort');
+		await p.waitForSelector('[data-cell]');
+		const cell = p.locator('[data-cell]').nth(5);
+		const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+		const box = await cell.boundingBox();
+		const before = await writes();
+		await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+		await p.keyboard.type('Skipped widgets note');
+		await p.keyboard.press('Enter');
+		await p.waitForSelector('.canvas .note:has-text("Skipped widgets note")');
+		// The create, then one update with Priority, Effort and status
+		if ((await writes()) !== before + 2) throw new Error(`expected a create and a follow-up update, got ${(await writes()) - before} writes`);
+		const where = () =>
+			p.evaluate(() => {
+				const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === 'Skipped widgets note');
+				const c = n?.closest('[data-cell]');
+				return c ? `${c.dataset.y}|${c.dataset.x}` : null;
+			});
+		if ((await where()) !== want) throw new Error(`note landed in ${await where()}, not ${want}`);
+		const status = await p.locator('.canvas .note', { hasText: 'Skipped widgets note' }).locator('.status-label').textContent();
+		if (status !== 'In progress') throw new Error(`status is ${status}`);
+		if (await p.locator('#triage').getByText('Skipped widgets note').count()) throw new Error('the note fell into triage');
+		// Saved in GitLab, not just on screen
+		await open(p, '/p/priority-effort');
+		await p.waitForSelector('[data-cell]');
+		if ((await where()) !== want) throw new Error('values not saved in GitLab');
+	} finally {
+		await quirk(false);
+		await p.setViewportSize(size);
+	}
+});
+
 step('prioritization: the filter is in the URL (?f=), ?status= is a shorthand for its Status rules', async (p) => {
 	const labels = async () => new Set(await p.locator('.note .status-label').allTextContents());
 	const params = () => new URL(p.url()).searchParams;

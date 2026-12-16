@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { registry, selectField, item, many } from '$lib/testing/factory';
-import { neutralizeQuickActions, planCreate, planUpdate } from './validate';
+import { registry, selectField, item, many, opt } from '$lib/testing/factory';
+import { missingAfterCreate, neutralizeQuickActions, planCreate, planFollowUp, planUpdate } from './validate';
 import { guardWrite, MAX_BODY_BYTES, originAllowed } from './guard';
 import { RateLimiter } from './ratelimit';
 import { mutationOutcome } from '../gitlab/mutations';
@@ -124,6 +124,37 @@ describe('planCreate', () => {
 		expect(r.ok && r.input.description).toBe(
 			'\\/move other-group/secret-project\nSome text\n  \\/assign @someone\n    /label ~in-a-code-block\nnot /a command'
 		);
+	});
+});
+
+describe('create: values GitLab skipped are set with a follow-up update', () => {
+	const values = { 'native:status': 's-doing', 'custom:7': prio.options![1].id, 'custom:9': [comps.options![0].id], 'native:labels': ['l-bug'] };
+	const plan = planCreate({ title: 'New', projectId: 'g/web', values }, reg, items, 'g');
+	if (!plan.ok) throw new Error('plan');
+
+	it('lists only status and custom fields as values to check', () => {
+		expect(plan.requested.map((r) => r.field.key).sort()).toEqual(['custom:7', 'custom:9', 'native:status']);
+	});
+
+	it('finds nothing missing when GitLab kept every value', () => {
+		const kept = item({ 'native:status': opt('s-doing'), 'custom:7': opt(prio.options![1].id), 'custom:9': many(comps.options![0].id) });
+		expect(missingAfterCreate(kept, plan.requested)).toEqual([]);
+	});
+
+	it('sets the skipped ones on the new item, in one update', () => {
+		// As some GitLab versions return it: default status, no custom fields
+		const created = item({ 'native:status': opt('s-todo') }, { id: 'gid://gitlab/WorkItem/77' });
+		const missing = missingAfterCreate(created, plan.requested);
+		expect(missing.map((m) => m.field.key).sort()).toEqual(['custom:7', 'custom:9', 'native:status']);
+		const f = planFollowUp(reg, items, created, missing);
+		expect(f.ok && f.input).toEqual({
+			id: created.id,
+			statusWidget: { status: 's-doing' },
+			customFieldsWidget: [
+				{ customFieldId: 'gid://gitlab/Issuables::CustomField/7', selectedOptionIds: [prio.options![1].id] },
+				{ customFieldId: 'gid://gitlab/Issuables::CustomField/9', selectedOptionIds: [comps.options![0].id] }
+			]
+		});
 	});
 });
 

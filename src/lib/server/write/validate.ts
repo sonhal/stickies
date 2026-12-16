@@ -224,6 +224,12 @@ export function planUpdate(raw: unknown, reg: FieldRegistry, items: WorkItem[]):
 export interface CreatePlan {
 	ok: true;
 	input: Record<string, unknown>;
+	/**
+	 * Status and custom field values sent with the create. Some GitLab versions create the item but
+	 * skip these widgets without an error; executeCreate checks the result and sets what's missing
+	 * with an update (see missingAfterCreate).
+	 */
+	requested: { field: FieldDef; value: WriteValue }[];
 }
 
 /**
@@ -260,6 +266,7 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 
 	const values: Record<string, WriteValue> = { ...(c.values ?? {}) };
 	if (c.parentId) values['native:parent'] = c.parentId;
+	const requested: CreatePlan['requested'] = [];
 	for (const [key, value] of Object.entries(values)) {
 		if (key === 'title' || value === null) continue;
 		const f = checkField(reg, key, type.name);
@@ -267,8 +274,57 @@ export function planCreate(raw: unknown, reg: FieldRegistry, items: WorkItem[], 
 		const w = widgetFor(reg, byId, null, f.field, value, 'create');
 		if (!w.ok) return w;
 		mergeWidgets(input, w.widgets);
+		if (f.field.key === 'native:status' || f.field.key.startsWith('custom:')) requested.push({ field: f.field, value });
 	}
-	return { ok: true, input };
+	return { ok: true, input, requested };
+}
+
+/** Whether the item holds `value` for `field`, as GitLab returned it. */
+export function holdsValue(item: WorkItem, field: FieldDef, value: WriteValue): boolean {
+	const cur = item.values[field.key];
+	if (value === null) return !cur;
+	if (!cur) return false;
+	switch (cur.kind) {
+		case 'option':
+		case 'ref':
+			return cur.id === (Array.isArray(value) ? value[0] : value);
+		case 'options':
+		case 'people': {
+			const want = Array.isArray(value) ? value : [String(value)];
+			return cur.ids.length === want.length && want.every((id) => cur.ids.includes(id));
+		}
+		case 'number':
+			return cur.value === value;
+		case 'text':
+		case 'date':
+			return cur.value === value;
+	}
+}
+
+/**
+ * The requested values a created item doesn't have. GitLab can create an item and silently skip its
+ * custom fields or status (it happened on real instances: new notes had no Priority or Effort, so
+ * they fell off the matrix into triage).
+ */
+export function missingAfterCreate(item: WorkItem, requested: CreatePlan['requested']): CreatePlan['requested'] {
+	return requested.filter((r) => !holdsValue(item, r.field, r.value));
+}
+
+/** One update input that sets the missing values on the created item, as an edit would. */
+export function planFollowUp(
+	reg: FieldRegistry,
+	items: WorkItem[],
+	item: WorkItem,
+	missing: CreatePlan['requested']
+): { ok: true; input: Record<string, unknown> } | WriteError {
+	const byId = new Map(items.map((i) => [i.id, i]));
+	const widgets: Record<string, unknown> = {};
+	for (const m of missing) {
+		const w = widgetFor(reg, byId, item, m.field, m.value, 'update');
+		if (!w.ok) return w;
+		mergeWidgets(widgets, w.widgets);
+	}
+	return { ok: true, input: W.update(item.id, widgets) };
 }
 
 export { labelScope };
