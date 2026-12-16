@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addRule, appendProblem, appendRule, combineProblem, combineRuleAt, groupAt, removeRuleAt, setOpAt, toggleOpAt } from './edit';
+import { addRule, appendProblem, impliedValues, appendRule, combineProblem, combineRuleAt, groupAt, removeRuleAt, setOpAt, toggleOpAt } from './edit';
 import { MAX_DEPTH, MAX_RULES, parseView } from './schema';
 import { isGroup, type FilterGroup, type FilterRule, type ViewDefinition } from './types';
 import { decodeView, encodeView } from '$lib/client/share';
+import { prioritizationTools } from '$lib/prioritization.config';
+import { toView } from '$lib/prioritization/tools';
+import { registry } from '$lib/testing/factory';
 import { defaultViews } from '$lib/views.config';
 
 const rule = (name: string): FilterRule => ({
@@ -209,5 +212,12 @@ describe('a view with an or group', () => {
 		expect(parsed.ok && parsed.view.filter).toEqual(edited.filter);
 		expect(decodeView(encodeView(edited))?.filter).toEqual(edited.filter);
 		expect(decodeView(encodeView(triage))?.filter).toEqual(triage.filter);
+	});
+});
+
+describe('impliedValues', () => {
+	it('prefills a status category with its first status: new issues on the board start In progress', () => {
+		const board = toView(prioritizationTools.find((t) => t.id === 'priority-effort')!);
+		expect(impliedValues(board, registry())['native:status']).toBe('s-doing');
 	});
 });

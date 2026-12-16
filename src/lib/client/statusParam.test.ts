@@ -95,8 +95,9 @@ describe('the Priority × effort board', () => {
 		return runView(all, { ...view, filter }, ctx).items.map((i) => i.id);
 	};
 
-	it('hides done and canceled by default, through its filter', () => {
-		expect(shown(null)).toEqual([todo.id, doing.id]);
+	it('shows only the work in play (In progress) by default, through its filter', () => {
+		expect(shown(null)).toEqual([doing.id]);
+		expect(shown('inProgress,toDo')).toEqual([todo.id, doing.id]);
 	});
 
 	it('shows only done (closed without a status counts as done), within CLOSED_DAYS_MAX', () => {
@@ -113,10 +114,10 @@ describe('the Priority × effort board', () => {
 	});
 
 	it('shows issues only: no tasks or epics, whatever their status', () => {
-		const task = item({ 'native:status': opt('s-todo') }, { type: 'Task' });
-		const epic = item({ 'native:status': opt('s-todo') }, { type: 'Epic' });
-		const run = (filter = view.filter) => runView([todo, task, epic], { ...view, filter }, ctx).items.map((i) => i.id);
-		expect(run()).toEqual([todo.id]);
-		expect(run(withStatusSelection(view.filter, readStatusParam(q('status=all'))!))).toEqual([todo.id]);
+		const task = item({ 'native:status': opt('s-doing') }, { type: 'Task' });
+		const epic = item({ 'native:status': opt('s-doing') }, { type: 'Epic' });
+		const run = (filter = view.filter) => runView([doing, todo, task, epic], { ...view, filter }, ctx).items.map((i) => i.id);
+		expect(run()).toEqual([doing.id]);
+		expect(run(withStatusSelection(view.filter, readStatusParam(q('status=all'))!))).toEqual([doing.id, todo.id]);
 	});
 });

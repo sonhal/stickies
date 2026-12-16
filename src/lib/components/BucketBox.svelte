@@ -41,7 +41,7 @@
 		onselect(item);
 	}
 
-	// Keep the selected card in view (the walk-through doesn't visit these, but a click does)
+	// Keep the selected card in view (after a click)
 	let list: HTMLElement | undefined = $state();
 	$effect(() => {
 		if (!selectedId || !list) return;

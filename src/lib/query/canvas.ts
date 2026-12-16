@@ -122,6 +122,16 @@ export function unparkStatus(statusField: FieldDef | null, parkedId: string): Op
 	return opts.find((o) => o.category === 'toDo') ?? opts.find((o) => o.category === 'triage') ?? null;
 }
 
+/**
+ * The status a note gets when it lands on the board from outside it: created on the canvas, unparked
+ * or reopened. The board shows the work in play, so the first "in progress" status that isn't the
+ * parked one; where GitLab has none, the unpark status ("to do").
+ */
+export function inPlayStatus(statusField: FieldDef | null, parkedId: string): OptionDef | null {
+	const opts = (statusField?.options ?? []).filter((o) => o.id !== parkedId);
+	return opts.find((o) => o.category === 'inProgress') ?? unparkStatus(statusField, parkedId);
+}
+
 // ---- Completed -------------------------------------------------------------------------------------
 
 /** The status a note dropped on the Completed box gets: the first one in the "done" category. */

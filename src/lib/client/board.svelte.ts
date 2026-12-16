@@ -313,7 +313,7 @@ export class BoardState {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(input)
 			});
-			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string } | null;
+			const body = (await res.json().catch(() => null)) as { ok: boolean; item?: WorkItem; error?: string; warning?: string } | null;
 			if (!res.ok || !body?.ok || !body.item) {
 				const what = input.type?.toLowerCase() === 'epic' ? 'epic' : 'issue';
 				this.notify(body?.error ?? `Couldn't create the ${what} (HTTP ${res.status})`, 'error');
@@ -321,7 +321,9 @@ export class BoardState {
 			}
 			this.ownWrites.set(body.item.id, body.item.updatedAt);
 			this.replace(body.item);
-			this.notify(`Created ${body.item.ref}`);
+			// Saved, but GitLab skipped some values (e.g. Priority) and setting them afterwards failed too
+			if (body.warning) this.notify(body.warning, 'error');
+			else this.notify(`Created ${body.item.ref}`);
 			return body.item;
 		} catch {
 			this.notify("Couldn't reach the board server.", 'error');

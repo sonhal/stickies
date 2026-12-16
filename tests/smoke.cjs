@@ -66,7 +66,8 @@ step('avatars: GitLab profile pictures load, initials otherwise and when a pictu
 
 // Before any step changes statuses or moves notes: it reads the fake's seeded history
 step('matrix canvas: In progress notes carry a weekly tally from their GitLab activity; others none', async (p) => {
-	await open(p, '/p/priority-effort?sidebar=hidden');
+	// To do notes too (the board shows only In progress by default), to see they get no marks
+	await open(p, '/p/priority-effort?sidebar=hidden&status=inProgress,toDo');
 	const note = (t) => p.locator('.canvas .note', { hasText: t });
 	await note('Nightly backfill job').locator('.tally').waitFor();
 	// Started 7.1 weeks ago in the fake: one struck group of five and two marks
@@ -83,12 +84,22 @@ step('matrix canvas: In progress notes carry a weekly tally from their GitLab ac
 	if (!(await note('Import fails on files over 2 GB').getAttribute('title')).includes('data#302')) throw new Error('issue id missing from the tooltip');
 });
 
-step('matrix (priority × effort) renders quadrants and the walk-through', async (p) => {
+step('matrix (priority × effort) shows the work in play; a click opens the note in the side panel', async (p) => {
 	await open(p, '/p/priority-effort');
 	await p.waitForSelector('[aria-label="Value vs effort matrix"]');
-	if ((await p.locator('.note').count()) < 5) throw new Error('too few notes');
-	await p.keyboard.press('ArrowRight');
+	if ((await p.locator('.canvas .note').count()) < 3) throw new Error('too few notes');
+	// Only In progress by default: no To do notes, and no details panel beside the board
+	const statuses = new Set(await p.locator('.canvas .note .status-label').allTextContents());
+	if (statuses.has('To do')) throw new Error(`To do notes on the default board: ${[...statuses]}`);
+	if (await p.locator('[aria-label="Now discussing"]').count()) throw new Error('the walk-through panel is still there');
+	if (await p.locator('aside.detail').count()) throw new Error('side panel open before a click');
+	const title = await p.locator('.canvas .note .title').first().textContent();
+	await p.locator('.canvas .note', { hasText: title }).click();
 	await p.waitForSelector('.note.selected');
+	await p.locator('aside.detail article').waitFor();
+	if (!(await p.locator('aside.detail').textContent()).includes(title)) throw new Error('side panel shows another issue');
+	await p.keyboard.press('Escape');
+	await p.waitForSelector('aside.detail', { state: 'detached' });
 });
 
 step('matrix canvas: drag a note to another cell writes both values; Esc cancels a drag', async (p) => {
@@ -169,7 +180,7 @@ step('matrix canvas: drop a note on the Parked box parks it; drag it back onto a
 	await drag(p.locator('.canvas .note', { hasText: title }), p.locator('[data-bucket="parked"]'));
 	await p.waitForFunction((t) => [...document.querySelectorAll('[data-bucket="parked"] .card .title')].some((e) => e.textContent === t), title);
 	if (await onCanvas(title)) throw new Error('parked note still on the canvas');
-	// Unpark it into the bottom-right cell: back to To do, with that cell's values
+	// Unpark it into the bottom-right cell: back in play (In progress), with that cell's values
 	const cell = p.locator('[data-cell]').last();
 	const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
 	await drag(p.locator('[data-bucket="parked"] .card', { hasText: title }), cell, 0, 20);
@@ -180,7 +191,7 @@ step('matrix canvas: drop a note on the Parked box parks it; drag it back onto a
 	}, [title, want]);
 	if ((await parked()).includes(title)) throw new Error('unparked note still in the box');
 	const status = await p.locator('.canvas .note', { hasText: title }).locator('.status-label').textContent();
-	if (status !== 'To do') throw new Error(`unparked status is ${status}`);
+	if (status !== 'In progress') throw new Error(`unparked status is ${status}`);
 	// Saved: still unparked after a reload
 	await p.waitForTimeout(300);
 	await open(p, '/p/priority-effort?sidebar=hidden');
@@ -216,13 +227,13 @@ step('matrix canvas: the Completed box lists the last 7 days; drop a note there 
 	if (await p.locator('.canvas .note', { hasText: title }).count()) throw new Error('completed note still on the canvas');
 	const meta = await box.locator('.card', { hasText: title }).locator('.meta').textContent();
 	if (!meta.includes('today')) throw new Error(`completed card says ${meta}`);
-	// Reopen it onto the first cell: To do again, with that cell's values
+	// Reopen it onto the first cell: In progress again, with that cell's values
 	const cell = p.locator('[data-cell]').first();
 	await drag(box.locator('.card', { hasText: title }), cell, 20);
 	await p.waitForSelector(`.canvas .note:has-text("${title}")`);
 	if ((await done()).includes(title)) throw new Error('reopened note still in the Completed box');
 	const status = await p.locator('.canvas .note', { hasText: title }).locator('.status-label').textContent();
-	if (status !== 'To do') throw new Error(`reopened status is ${status}`);
+	if (status !== 'In progress') throw new Error(`reopened status is ${status}`);
 	await p.setViewportSize(size);
 });
 
@@ -250,33 +261,75 @@ step('matrix canvas: double-click empty space, type a title, Enter creates an is
 	});
 	if (at !== want) throw new Error(`new note landed in ${at}, not ${want}`);
 	if (await p.locator('.draft').count()) throw new Error('draft still open');
+	// It starts In progress, so the default filter keeps it on the board
+	const status = await p.locator('.canvas .note', { hasText: 'Smoke sticky note' }).locator('.status-label').textContent();
+	if (status !== 'In progress') throw new Error(`new note status is ${status}`);
 	await p.setViewportSize(size);
+});
+
+step('matrix canvas: a GitLab that skips custom fields and status on create still gets them (follow-up update)', async (p) => {
+	const quirk = (on) => fetch(`${FAKE}/__quirks`, { method: 'POST', body: JSON.stringify({ createSkipsWidgets: on }) });
+	const size = p.viewportSize();
+	await p.setViewportSize({ width: 1920, height: 1080 });
+	await quirk(true);
+	try {
+		await open(p, '/p/priority-effort');
+		await p.waitForSelector('[data-cell]');
+		const cell = p.locator('[data-cell]').nth(5);
+		const want = `${await cell.getAttribute('data-y')}|${await cell.getAttribute('data-x')}`;
+		const box = await cell.boundingBox();
+		const before = await writes();
+		await p.mouse.dblclick(box.x + box.width - 10, box.y + box.height - 10);
+		await p.keyboard.type('Skipped widgets note');
+		await p.keyboard.press('Enter');
+		await p.waitForSelector('.canvas .note:has-text("Skipped widgets note")');
+		// The create, then one update with Priority, Effort and status
+		if ((await writes()) !== before + 2) throw new Error(`expected a create and a follow-up update, got ${(await writes()) - before} writes`);
+		const where = () =>
+			p.evaluate(() => {
+				const n = [...document.querySelectorAll('.canvas .note')].find((e) => e.querySelector('.title')?.textContent === 'Skipped widgets note');
+				const c = n?.closest('[data-cell]');
+				return c ? `${c.dataset.y}|${c.dataset.x}` : null;
+			});
+		if ((await where()) !== want) throw new Error(`note landed in ${await where()}, not ${want}`);
+		const status = await p.locator('.canvas .note', { hasText: 'Skipped widgets note' }).locator('.status-label').textContent();
+		if (status !== 'In progress') throw new Error(`status is ${status}`);
+		if (await p.locator('#triage').getByText('Skipped widgets note').count()) throw new Error('the note fell into triage');
+		// Saved in GitLab, not just on screen
+		await open(p, '/p/priority-effort');
+		await p.waitForSelector('[data-cell]');
+		if ((await where()) !== want) throw new Error('values not saved in GitLab');
+	} finally {
+		await quirk(false);
+		await p.setViewportSize(size);
+	}
 });
 
 step('prioritization: the filter is in the URL (?f=), ?status= is a shorthand for its Status rules', async (p) => {
 	const labels = async () => new Set(await p.locator('.note .status-label').allTextContents());
 	const params = () => new URL(p.url()).searchParams;
-	// Default: the config filter hides done and canceled
+	// Default: the config filter shows only In progress
 	await open(p, '/p/priority-effort');
 	await p.waitForSelector('[aria-label="Value vs effort matrix"]');
-	await p.waitForSelector('text=Status is none of done, canceled');
-	if ((await labels()).has('Done')) throw new Error('done issues shown by default');
+	await p.waitForSelector('text=Status is any of inProgress');
+	const def = await labels();
+	if (def.has('Done') || def.has('To do')) throw new Error(`default board shows ${[...def]}`);
 	// ?status= sets the Status rules: only done, then everything but to do and done
 	await open(p, '/p/priority-effort?status=done');
 	await p.waitForSelector('text=Status is any of done');
 	const done = await labels();
 	if (!done.has('Done') || done.size !== 1) throw new Error(`?status=done shows ${[...done]}`);
-	await open(p, '/p/priority-effort?status=!toDo,!done&cycle=30');
+	await open(p, '/p/priority-effort?status=!toDo,!done&sidebar=hidden');
 	await p.waitForSelector('text=Status is none of toDo, done');
 	const rest = await labels();
 	if (rest.has('To do') || rest.has('Done') || rest.size === 0) throw new Error(`?status=!toDo,!done shows ${[...rest]}`);
-	// A filter bar edit puts the whole filter in ?f= (keeping ?cycle, dropping ?status)
+	// A filter bar edit puts the whole filter in ?f= (keeping ?sidebar, dropping ?status)
 	await p.click('text=+ Filter');
 	await p.locator('.menu-label, button, [role="option"]').getByText('Priority', { exact: true }).first().click();
 	await p.getByText('High', { exact: true }).first().click();
 	await p.click('button:has-text("Apply")');
 	await p.waitForURL((u) => u.searchParams.has('f'));
-	if (params().has('status') || params().get('cycle') !== '30') throw new Error(`after an edit: ${p.url()}`);
+	if (params().has('status') || params().get('sidebar') !== 'hidden') throw new Error(`after an edit: ${p.url()}`);
 	// Reload and a copied link keep every rule
 	await p.reload();
 	await p.waitForSelector('html[data-ready]');
@@ -285,55 +338,18 @@ step('prioritization: the filter is in the URL (?f=), ?status= is a shorthand fo
 	// A broken ?f= falls back to the config filter, with a notice
 	await open(p, '/p/priority-effort?f=garbage');
 	await p.waitForSelector("text=The filter in this link couldn't be read");
-	await p.waitForSelector('text=Status is none of done, canceled');
+	await p.waitForSelector('text=Status is any of inProgress');
 	// Reset filter removes both params
-	await open(p, '/p/priority-effort?status=done&cycle=30');
+	await open(p, '/p/priority-effort?status=done&sidebar=hidden');
 	await p.click('text=Reset filter');
 	await p.waitForURL((u) => !u.searchParams.has('status'));
-	if (new URL(p.url()).search !== '?cycle=30') throw new Error(`after reset: ${p.url()}`);
+	if (new URL(p.url()).search !== '?sidebar=hidden') throw new Error(`after reset: ${p.url()}`);
 });
 
-step('matrix auto-cycle (?cycle) advances, restarts on a pick, pauses on Space', async (p) => {
-	// The old Eisenhower address redirects to priority × effort and keeps ?cycle
-	await open(p, '/p/standup?cycle=3');
-	await p.waitForURL('**/p/priority-effort?cycle=3');
-	await p.waitForSelector('.note.selected');
-	const sel = () => p.locator('.note.selected').getAttribute('data-item');
-	const first = await sel();
-	await p.waitForTimeout(3400);
-	if ((await sel()) === first) throw new Error('auto-cycle did not advance');
-	await p.waitForTimeout(1500);
-	await p.locator('.note').nth(4).click();
-	const picked = await sel();
-	await p.waitForTimeout(2400);
-	if ((await sel()) !== picked) throw new Error('a manual pick did not restart the countdown');
-	await p.keyboard.press('Space');
-	const held = await sel();
-	await p.waitForTimeout(3600);
-	if ((await sel()) !== held) throw new Error('Space did not pause auto-cycle');
-	await p.keyboard.press('Escape');
-});
-
-step('?cycle carries over to the next page (like ?sidebar=hidden) until ?cycle=off', async (p) => {
-	await open(p, '/v/list?cycle=3');
-	await p.waitForFunction(() => new URL(location.href).searchParams.get('cycle') === '3');
-	// A plain in-app link, without the param: the cycle comes along.
-	await p.click('nav[aria-label="Board navigation"] a[href="/p/priority-effort"]');
-	await p.waitForURL('**/p/priority-effort?cycle=3');
-	await p.waitForSelector('.note.selected');
-	const first = await p.locator('.note.selected').getAttribute('data-item');
-	await p.waitForTimeout(3400);
-	if ((await p.locator('.note.selected').getAttribute('data-item')) === first) throw new Error('carried cycle did not advance');
-	await p.keyboard.press('Escape');
-	// A reload keeps it; ?cycle=off turns it off for the pages after.
-	await p.reload();
-	await p.waitForSelector('html[data-ready]');
-	if (!p.url().includes('cycle=3')) throw new Error('reload dropped ?cycle');
-	await open(p, '/v/list?cycle=off');
-	await p.click('nav[aria-label="Board navigation"] a[href="/p/priority-effort"]');
-	await p.waitForURL('**/p/priority-effort');
-	await p.waitForTimeout(500);
-	if (p.url().includes('cycle')) throw new Error('?cycle=off did not stop the carry-over');
+step('the old Eisenhower address redirects to priority × effort, keeping the query', async (p) => {
+	await open(p, '/p/standup?status=done');
+	await p.waitForURL('**/p/priority-effort?status=done');
+	await p.waitForSelector('text=Status is any of done');
 });
 
 step('list view groups and opens the detail panel', async (p) => {

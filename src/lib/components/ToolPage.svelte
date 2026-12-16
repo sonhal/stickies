@@ -4,12 +4,10 @@
 	import { getBoard } from '$lib/client/board.svelte';
 	import { getTools } from '$lib/client/tools-context';
 	import { findItemByParam } from '$lib/client/urlState';
-	import { getUi } from '$lib/client/ui.svelte';
 	import { FILTER_PARAM, decodeFilter, encodeFilter } from '$lib/client/share';
 	import { STATUS_PARAM, readStatusParam, withStatusSelection } from '$lib/client/statusParam';
 	import { toolType, toView } from '$lib/prioritization/tools';
 	import type { FilterGroup } from '$lib/query/types';
-	import type { WorkItem } from '$lib/fields/types';
 	import Workspace from './Workspace.svelte';
 
 	/**
@@ -22,7 +20,6 @@
 	 */
 	let { toolId }: { toolId: string } = $props();
 	const tools = getTools();
-	const ui = getUi();
 
 	const instance = $derived(tools.all.find((t) => t.id === toolId) ?? null);
 	const base = $derived(instance ? toView(instance) : null);
@@ -49,7 +46,7 @@
 		return page.url.pathname + (qs ? `?${qs}` : '');
 	});
 
-	/** Sets or removes params, keeping the others (?cycle, ?sidebar, ?epic) as they are. */
+	/** Sets or removes params, keeping the others (?sidebar, ?epic) as they are. */
 	function writeParams(set: Record<string, string | null>) {
 		const url = new URL(location.href);
 		for (const [k, v] of Object.entries(set)) {
@@ -85,12 +82,6 @@
 	{/if}
 {/snippet}
 
-{#snippet details(item: WorkItem)}
-	<div class="quick">
-		<button type="button" class="btn small" onclick={() => ui.open(item.id)}>All fields</button>
-	</div>
-{/snippet}
-
 {#if instance && view}
 	{@const type = toolType(instance)}
 	{#if rawFilter !== null && !urlFilter}
@@ -103,7 +94,6 @@
 			heading={instance.name}
 			subheading={epic ? `${type.name} · ${epic.ref}` : type.name}
 			{actions}
-			matrixDetails={details}
 			showDisplay={false}
 			onchange={(next) => change(next.filter)}
 		/>
@@ -122,11 +112,5 @@
 	}
 	.link-problem {
 		margin: 10px 20px 0;
-	}
-	.quick {
-		display: flex;
-		gap: 8px;
-		align-items: center;
-		margin: -4px 0 12px;
 	}
 </style>

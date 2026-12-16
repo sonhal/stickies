@@ -36,21 +36,12 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
 - **`?sidebar=hidden`** (optional) opens the board with the sidebar hidden, e.g. for a wall screen:
   `/kiosk/<KIOSK_KEY>?sidebar=hidden`. It isn't saved as anyone's preference, and stays in the URL through
   kiosk rotation and reloads until someone shows the sidebar. Without it, the sidebar is as you left it.
-- **`?cycle`** (optional) on a prioritization board makes it walk through its issues on its own, so a wall
-  screen shows each issue's full title and details in turn: `/p/priority-effort?cycle` (every 15 s) or
-  `/p/priority-effort?cycle=30` (every 30 s; 3–600, `0`/`off` = off). It starts on the first issue and follows the
-  walk-through order (Quick wins → Big bets → Fill-ins → Reconsider, then triage; only focused epics), wrapping
-  at the end. The old `/p/standup` address (the removed Eisenhower board) redirects there, keeping `?cycle`.
-  Picking an issue yourself (click, `←`/`→`, the panel's arrows) restarts the countdown and the cycle carries on
-  from there. `×`/`Esc` pauses until you pick an issue; the ❚❚ button or `Space` pauses until you press ▶. It
-  also waits while someone is typing in an editor or a picker, dialog or the side panel is open. A thin bar
-  under the arrows shows the time to the next issue. Like `?sidebar=hidden`, it **carries over from page to page**
-  (sidebar, palette, `G 1–9`, kiosk rotation) and stays in the URL through reloads, so every prioritization board
-  you open next cycles too, until a URL says `?cycle=off`. Works with the kiosk:
-  `/kiosk/<KIOSK_KEY>?sidebar=hidden&cycle=20` passes it on.
+- **`/p/standup`**, the address of the removed Eisenhower board, redirects to `/p/priority-effort`, keeping the query.
 - **Prioritization board filters live in the URL.** A board shows what its filter matches, done and canceled
-  included: by default its config filter hides them (`Status is none of done, canceled`, a normal chip in the
-  filter bar). Every filter-bar edit (any field, *Match all/any*, "or…" alternatives, *exclude*) goes into
+  included. By default the Priority × effort board shows only the work in play: its config filter is
+  `Status is any of inProgress` (a normal chip in the filter bar), so To do, done and canceled issues stay off
+  it until someone widens the filter (e.g. `?status=inProgress,toDo`). The Parked and Completed boxes beside it
+  ignore the status rules. Every filter-bar edit (any field, *Match all/any*, "or…" alternatives, *exclude*) goes into
   **`?f=`**, the whole filter compressed like a view's `?v=`, so reload, back/forward and a copied link show
   exactly the same board. **Reset filter** goes back to the config filter. A link whose `?f=` can't be read
   (cut off, edited by hand) shows the config filter and says so; it is validated like `?v=` (at most 40 rules,
@@ -71,7 +62,7 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
 - **Layouts:** List, and Board (columns from any single-select field, status, people, parent or epic;
   optional swimlanes; drag to update).
 - **Prioritization:** named tools in their own sidebar section, each an instance of a *tool type*:
-  **Value vs effort** (Quick wins / Big bets / Fill-ins / Reconsider, with the walk-through and epic colors).
+  **Value vs effort** (Quick wins / Big bets / Fill-ins / Reconsider, with epic colors).
   The board standardizes on **Priority × effort**: the default instance takes value from Priority and effort
   from Effort. (The Eisenhower matrix, which took urgency from weight, was removed.) Axes come from any
   ordered field. Instances live in [`src/lib/prioritization.config.ts`](src/lib/prioritization.config.ts);
@@ -88,7 +79,7 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
   `settings.hiddenFields` in [`src/lib/views.config.ts`](src/lib/views.config.ts) lists the hidden fields:
   remove weight there to bring it back, or add others.
 - **Descriptions** render as Markdown (the same renderer and sanitizer as comments, below) on the issue page,
-  in the side panel, the prioritization panel and on epic pages. Long ones are cut at a line break with a
+  in the side panel and on epic pages. Long ones are cut at a line break with a
   "Read the rest in GitLab" link. One-line previews in lists stay plain text.
 - **Comments:** the issue page and the side panel show an item's GitLab comments under the description
   (threads oldest first, replies indented, internal notes marked, "(edited)" on edited ones). You can add
@@ -137,7 +128,7 @@ More in [`docs/screenshots/`](docs/screenshots/) (each in light and dark).
   `Esc` close · `/` search · `f` add a filter · `c` create · `s` status · `a` assignees · `i` assign to me · `l` labels ·
   `⌘/Ctrl Z` undo the last change · `⌘/Ctrl Backspace` delete (asks first) · `g` then `1`–`9`/`e`/`h` go to a view, epics, home · `[` hide/show the sidebar ·
   on a board, `h`/`j`/`k`/`l` or arrows move between cards and columns, `Alt`+`←`/`→` (or `Shift`+`h`/`l`) moves the selected
-  card · in a 2×2 matrix, `←`/`→` (or `j`/`k`) walk the board. The list lives in
+  card · in a 2×2 matrix, click a note to open it in the side panel, `Alt`+arrows move the selected note. The list lives in
   [`src/lib/client/shortcuts.ts`](src/lib/client/shortcuts.ts).
 
 ## Run it
@@ -255,8 +246,7 @@ every request: if the access token expires within 60 s, refresh it (GitLab rotat
 Set `GITLAB_TOKEN` (a group access token with **`read_api` only**, Reporter role, with an expiry) and
 `KIOSK_KEY` (24+ random characters). Open `https://<your board>/kiosk/<KIOSK_KEY>` once on the screen. It
 stores a 30-day kiosk cookie and redirects to the board. Add `?sidebar=hidden` to that link for a
-full-width screen, `&cycle` (or `&cycle=<seconds>`) to have prioritization boards walk through their
-issues on their own (see `?cycle` above), and `&status=…` to choose the statuses they show (see `?status=` above; a board's full filter, `&f=…`,
+full-width screen, and `&status=…` to choose the statuses they show (see `?status=` above; a board's full filter, `&f=…`,
 is passed on too: copy it from the board's address bar).
 
 - By default the kiosk is **read-only**: write endpoints refuse kiosk sessions, and the board checks (via
@@ -333,7 +323,7 @@ is an *instance* of a *tool type*, opened at `/p/<id>`.
 
 | Tool type | Axes | Quadrants |
 |---|---|---|
-| `valueEffort` | `effort` (x, small on the left) × `value` (y) | Quick wins · Big bets · Fill-ins · Reconsider, plus the walk-through (`←`/`→`) |
+| `valueEffort` | `effort` (x, small on the left) × `value` (y) | Quick wins · Big bets · Fill-ins · Reconsider |
 
 Instances are defined in [`src/lib/prioritization.config.ts`](src/lib/prioritization.config.ts) (config only;
 there are no personal ones). The default is **Priority × effort** (value from Priority, effort from Effort).
@@ -344,7 +334,8 @@ The fields on the instances' value and effort axes are also what the create dial
   id: 'priority-effort', name: 'Priority × effort', type: 'valueEffort',
   // The filter alone decides what shows, done and canceled included: leave out the Status rule to show every
   // status. Users change it in the filter bar (kept in ?f=) or with ?status= (see above).
-  filter: and(rule('native:type', 'noneOf', ['Epic']), rule('native:status', 'noneOf', ['category:done', 'category:canceled'])),
+  // The work in play only: In progress (Blocked, In review … too: the whole category).
+  filter: and(rule('native:type', 'anyOf', ['Issue']), rule('native:status', 'anyOf', ['category:inProgress'])),
   value:  { field: { name: 'Priority' }, split: 'half', title: 'Priority' },
   effort: { field: { name: 'Effort' }, split: 'half' },
   // optional: title / lowLabel / highLabel / invert / rankDirection per axis, quadrants: { lowHigh: { name, hint } … }
@@ -374,19 +365,24 @@ issue is a sticky note in the cell of its two values: the full title (up to 4 li
 reference, status dot and assignees. With four efforts × four priorities, about 20 notes fit on a 1080p screen
 with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar shown the last row scrolls a little.
 
+- **The big picture, not the details.** The board is for the issues in play, read by their titles (so
+  write good ones): beside it are only the epic legend and the Parked and Completed boxes. **Click a note**
+  to open its details (fields, description, comments) in the side panel; `Esc` closes it.
 - **Drag a note anywhere.** It follows the mouse, the cell under it and its row and column labels light
   up, and on drop it snaps into that cell and the changed values are saved to GitLab at once (like any
   edit: optimistic, rolled back with a message if GitLab refuses, `Ctrl/⌘ Z` undoes). `Esc` or dropping
   outside the plane cancels. A note that moved pulses once so everyone sees where it went.
 - **`Alt+↑/↓`** moves the selected note one priority up or down, **`Alt+←/→`** to less or more effort.
 - **Double-click empty space** in a cell for a blank note: type a title, `Enter` creates the issue in GitLab
-  with that cell's values (and the page's, e.g. `?epic=`), `Esc` cancels. With several projects, a picker on the
+  with that cell's values (and the page's, e.g. `?epic=`) in the first *In progress* status, so it stays on the
+  board; `Esc` cancels. With several projects, a picker on the
   note chooses the project (it remembers the last one).
 - **Parked.** Issues with the tool's `parkedStatus` (default `Parked`, matched by name) leave the matrix and
   are listed in a **Parked** box under the epic legend: a small card each (title, priority, effort), scrolling
   after about six, to read over at standup or planning. Drop a note on the box to park it (its status becomes
-  Parked); drag a card from the box onto a cell to pick it up again (status back to the first other *To do*
-  status, with that cell's priority and effort). Create the status in GitLab first (one of the group's work item
+  Parked); drag a card from the box onto a cell to pick it up again (status becomes the first *In progress*
+  status, or the first other *To do* one if there is none, with that cell's priority and effort). The box ignores
+  the board's status rules, so it lists parked issues even though the board shows only In progress. Create the status in GitLab first (one of the group's work item
   statuses), in the **To do** category: it stays an open issue, so it is always loaded however long it is parked
   (closed ones only go back `CLOSED_DAYS_MAX` days). Until the status exists the box says so. Leave
   `parkedStatus` out of the config for no box.
@@ -408,7 +404,7 @@ with the sidebar hidden (`?sidebar=hidden`, as on a kiosk); with the sidebar sho
   It uses the page's own filter and scope (the same epic, type and project rules) with only the status rules
   left out, since the board itself hides done issues. Only *Done*-category statuses count; *Won't do* is not
   listed. Drop a note on the box to complete it (status becomes the first *Done* status, which closes the
-  issue in GitLab); drag a card back onto a cell to reopen it (status back to the first *To do* status, with
+  issue in GitLab); drag a card back onto a cell to reopen it (status becomes the first *In progress* status, with
   that cell's values). Closed issues only load `CLOSED_DAYS_MAX` days back (default 30), so keep
   `completedDays` at or under that. Leave `completedDays` out of the config for no box. On a 1080p screen
   the box can sit below the fold of the right panel, which scrolls on its own: scroll the panel down first,
@@ -504,7 +500,7 @@ If something differs, fix it in those three files and refresh the fixtures in
   `renderMarkdown` (`marked`, then DOMPurify against a strict allowlist; see Comments above), the board's one
   `{@html}`. Each item carries its description twice: as plain text (cut at 2,500 characters, for previews and
   search) and as Markdown (HTML comments removed, cut at a line break near 6,000 characters) for the side panel,
-  the issue page, the prioritization panel and epic pages. Until the browser has rendered the Markdown (server
+  the issue page and epic pages. Until the browser has rendered the Markdown (server
   render, hydration) the plain text shows. Every other GitLab value (titles, custom field text, labels) is
   rendered as text. Colors from GitLab are only used if they're plain hex.
 - **Strict CSP** in `svelte.config.js`: same-origin scripts (with nonces) and styles; no frames. All
