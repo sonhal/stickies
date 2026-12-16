@@ -108,8 +108,6 @@ export interface MatrixConfig {
 	quadrants?: Partial<Record<QuadrantKey, { name: string; hint: string }>>;
 	/** Accessible name of the grid, set by the tool type (e.g. "Value vs effort matrix") */
 	label?: string;
-	/** Walk-through order of the quadrants, set by the tool type. Default: high-high first. */
-	walkOrder?: QuadrantKey[];
 	/**
 	 * Name of the status for work put aside for now (e.g. "Parked"). Items with it leave the plane
 	 * and are listed in a Parked box beside it; dropping a note on the box sets this status.

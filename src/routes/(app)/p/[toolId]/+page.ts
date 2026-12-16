@@ -2,8 +2,8 @@ import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
 /**
- * Old addresses of removed prioritization tools → their successor, keeping the query (?cycle, filters).
- * "standup" was the Eisenhower matrix; wall screens may still have /p/standup?cycle bookmarked.
+ * Old addresses of removed prioritization tools → their successor, keeping the query (filters, ?sidebar).
+ * "standup" was the Eisenhower matrix; wall screens may still have /p/standup bookmarked.
  */
 const MOVED: Record<string, string> = { standup: 'priority-effort' };
 

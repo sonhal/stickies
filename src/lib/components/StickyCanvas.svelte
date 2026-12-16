@@ -151,7 +151,7 @@
 		el.focus();
 	}
 
-	// Scroll the selected note into view when the walk-through moves to it.
+	// Scroll the selected note into view when it is selected from elsewhere (search, palette, a new note).
 	$effect(() => {
 		if (selectedId === null || !root) return;
 		root

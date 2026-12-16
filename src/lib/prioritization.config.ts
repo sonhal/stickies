@@ -20,7 +20,7 @@
  * `filter` decides everything the board shows, done and canceled issues included: there is no
  * separate "completed" setting. Leave out the Status rule to show every status (closed items go back
  * CLOSED_DAYS_MAX days). Users change it in the filter bar or with `?status=` in the URL (see
- * src/lib/client/statusParam.ts), e.g. `/p/priority-effort?status=done` or `?status=!toDo,!done`;
+ * src/lib/client/statusParam.ts), e.g. `/p/priority-effort?status=inProgress,toDo` or `?status=all`;
  * filter-bar edits are kept in `?f=`.
  *
  * Ids share one namespace with view ids (KIOSK_VIEWS can list both), so keep them unique.
@@ -31,8 +31,12 @@ import { defineTools } from '$lib/prioritization/tools';
 
 /** Issues only: epics and tasks stay off the board. */
 const onlyIssues = rule('native:type', 'anyOf', ['Issue']);
-/** Open work only: done and canceled are hidden until the filter (or ?status=) asks for them. */
-const notClosed = rule('native:status', 'noneOf', ['category:done', 'category:canceled']);
+/**
+ * The work in play: the board is for the issues being worked on now, so only In progress by default.
+ * To do, done and canceled are hidden until the filter (or ?status=) asks for them. Parked and
+ * recently completed issues still show in their boxes beside the board, whatever this picks.
+ */
+const inProgress = rule('native:status', 'anyOf', ['category:inProgress']);
 
 export const prioritizationTools = defineTools([
 	{
@@ -40,7 +44,7 @@ export const prioritizationTools = defineTools([
 		name: 'Priority × effort',
 		type: 'valueEffort',
 		description: 'Quick wins top-left: high priority, small effort.',
-		filter: and(onlyIssues, notClosed),
+		filter: and(onlyIssues, inProgress),
 		value: { field: { name: 'Priority' }, split: 'half', title: 'Priority' },
 		effort: { field: { name: 'Effort' }, split: 'half' },
 		// A status in GitLab (To do category): parked issues leave the matrix for the Parked box

@@ -171,6 +171,11 @@ export function impliedValues(view: ViewDefinition, reg: FieldRegistry): Partial
 		if (f.kind === 'people') {
 			const v = vals[0] === 'me' ? reg.currentUserId : reg.people.find((p) => p.id === vals[0] || p.username === vals[0])?.id;
 			if (v) out[f.key] = v;
+		} else if (f.kind === 'status' && vals[0].startsWith('category:')) {
+			// "Status is In progress" (the category): the first status in it, in GitLab's order
+			const cat = vals[0].slice(9);
+			const o = [...(f.options ?? [])].sort((a, b) => a.position - b.position).find((x) => x.category === cat);
+			if (o) out[f.key] = o.id;
 		} else if (f.options) {
 			const o = resolveOption(f, vals[0]);
 			if (o) out[f.key] = o.id;

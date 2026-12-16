@@ -1,12 +1,10 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getBoard } from '$lib/client/board.svelte';
 	import {
-		groupByQuadrant,
 		placeItems,
 		quadrantsOf,
-		walkOrderOf,
 		resolveAxis
 	} from '$lib/query/matrix';
 	import type { MatrixConfig, ViewDefinition } from '$lib/query/types';
@@ -19,9 +17,9 @@
 		doneStatus,
 		moveWrites,
 		neighbourBand,
+		inPlayStatus,
 		recentlyCompleted,
-		statusNamed,
-		unparkStatus
+		statusNamed
 	} from '$lib/query/canvas';
 	import BucketBox from '$lib/components/BucketBox.svelte';
 	import { NoteDrag, type Bucket, type DragSource, type DropTarget } from '$lib/client/noteDrag.svelte';
@@ -29,27 +27,22 @@
 	import { appliesTo, shortRef } from '$lib/fields/registry';
 	import type { WriteValue } from '$lib/fields/apply';
 	import Legend from '$lib/components/Legend.svelte';
-	import IssueDetails from '$lib/components/IssueDetails.svelte';
 	import IssueTable from '$lib/components/IssueTable.svelte';
-	import FieldEditor from '$lib/components/FieldEditor.svelte';
 	import { getUi, isTyping } from '$lib/client/ui.svelte';
 	import type { FieldKey } from '$lib/fields/types';
-	import { cycleSecondsOf, pauseAfterSelect, pauseAfterToggle, type CyclePause } from '$lib/client/autoCycle';
 
 	interface Props {
 		view: ViewDefinition;
 		items: WorkItem[];
+		/** The highlighted note: the one whose side panel is open (or was last) */
 		selectedId: string | null;
-		onselect: (id: string | null) => void;
-		/** Rendered inside the walk panel under the facts, e.g. editors */
-		details?: Snippet<[WorkItem]>;
-		/** Kiosk: no keyboard capture needed for other things */
-		walkKeys?: boolean;
-		/** What the board would show without its status rules: the source of the Completed box */
+		/** A note was clicked: open its side panel */
+		onselect: (id: string) => void;
+		/** What the board would show without its status rules: the source of the Parked and Completed boxes */
 		anyStatus?: WorkItem[];
 	}
 
-	let { view, items, selectedId, onselect, details, walkKeys = true, anyStatus = [] }: Props = $props();
+	let { view, items, selectedId, onselect, anyStatus = [] }: Props = $props();
 	const board = getBoard();
 	const ui = getUi();
 
@@ -58,20 +51,21 @@
 	const ctx = $derived(board.rankContext(view));
 
 	// ---- Boxes beside the plane ---------------------------------------------------------------------
+	// Both read the board's filter without its status rules (anyStatus): the board itself shows only
+	// the work in play (In progress by default), the boxes what's put aside and what's finished.
 	// Parked: a status (matrix.parkedStatus) whose issues leave the matrix for the Parked box.
-	// Completed: issues done in the last matrix.completedDays days, by the board's filter without its
-	// status rules (anyStatus).
+	// Completed: issues done in the last matrix.completedDays days.
 	const statusField = $derived(board.field('native:status') ?? null);
 	const statusId = (i: WorkItem) => (i.values['native:status']?.kind === 'option' ? i.values['native:status'].id : null);
 	const parkedOpt = $derived(statusNamed(statusField, matrix.parkedStatus));
 	const doneOpt = $derived(doneStatus(statusField));
 	const isParked = (i: WorkItem) => !!parkedOpt && statusId(i) === parkedOpt.id;
-	const parkedItems = $derived(parkedOpt ? items.filter(isParked) : []);
+	const parkedItems = $derived(parkedOpt ? anyStatus.filter(isParked) : []);
 	const completedItems = $derived(matrix.completedDays ? recentlyCompleted(anyStatus, board.reg, matrix.completedDays) : []);
 	const completedIds = $derived(new Set(completedItems.map((i) => i.id)));
 	/** What the matrix itself shows: everything but what's in a box */
 	const boardItems = $derived(
-		parkedItems.length || completedIds.size ? items.filter((i) => !isParked(i) && !completedIds.has(i.id)) : items
+		parkedOpt || completedIds.size ? items.filter((i) => !isParked(i) && !completedIds.has(i.id)) : items
 	);
 	const parkedProblem = $derived(
 		!matrix.parkedStatus || parkedOpt
@@ -83,9 +77,7 @@
 	const x = $derived(resolveAxis(matrix.x, ctx, boardItems));
 	const y = $derived(resolveAxis(matrix.y, ctx, boardItems));
 	const quadrants = $derived(quadrantsOf(matrix));
-	const walkOrder = $derived(walkOrderOf(matrix));
 	const placement = $derived(placeItems(boardItems, x, y));
-	const byQuadrant = $derived(groupByQuadrant(placement.placed));
 	/** Option axes (Priority × Effort): the sticky canvas. A number or date axis: the quadrant board. */
 	const grid = $derived(canvasGrid(x, y));
 	const notices = $derived([x.problem, y.problem, x.warning, y.warning].filter((n): n is string => !!n));
@@ -234,6 +226,9 @@
 		}
 		values[x.field!.key] = x.field!.kind === 'multiSelect' ? [to.x] : to.x;
 		values[y.field!.key] = y.field!.kind === 'multiSelect' ? [to.y] : to.y;
+		// The board shows the work in play: a new note starts In progress, so it stays where it was typed
+		const status = statusField?.editable && appliesTo(statusField, ISSUE_TYPE) ? inPlayStatus(statusField, parkedOpt?.id ?? '') : null;
+		if (status) values['native:status'] = status.id;
 		const parent = ui.createDefaults.parentId;
 		const item = await board.create({
 			title,
@@ -244,7 +239,6 @@
 		});
 		if (item) {
 			lastProjectId = projectId;
-			pick(item.id);
 			land(item.id);
 			announce = `Created ${item.ref}`;
 		}
@@ -264,10 +258,10 @@
 		if (await board.update(item.id, 'native:status', status.id)) announce = `${BUCKET_VERB[bucket]} ${item.ref}`;
 	}
 
-	/** A card from a box dropped on a cell: back to "to do", with that cell's values. */
+	/** A card from a box dropped on a cell: back in play ("in progress"), with that cell's values. */
 	async function fromBucket(item: WorkItem, from: Bucket, to: { x: string; y: string }) {
-		const status = unparkStatus(statusField, parkedOpt?.id ?? '');
-		if (!status) return ui.toast('There is no "to do" status to give it', 'error');
+		const status = inPlayStatus(statusField, parkedOpt?.id ?? '');
+		if (!status) return ui.toast('There is no "in progress" or "to do" status to give it', 'error');
 		const res = moveWrites(item, x, y, to);
 		if ('error' in res) return ui.toast(res.error, 'error');
 		land(item.id);
@@ -307,127 +301,20 @@
 		return true;
 	}
 
-	// ---- Walk-through: the quadrants in the tool type's walk order, then triage -----------------
-	const walk = $derived(
-		[...walkOrder.flatMap((q) => byQuadrant[q].map((p) => p.item)), ...placement.unplaced.map((u) => u.item)].filter(
-			passesFocus
-		)
-	);
-	const walkIndex = $derived(walk.findIndex((i) => i.id === selectedId));
 	const selected = $derived(selectedId ? (board.byId.get(selectedId) ?? null) : null);
-	const selectedQuadrant = $derived.by(() => {
-		const p = placement.placed.find((pl) => pl.item.id === selectedId);
-		if (p) return quadrants[p.quadrant].name;
-		if (selected && parkedOpt && isParked(selected)) return parkedOpt.label;
-		return selected && completedIds.has(selected.id) ? 'Completed' : null;
-	});
 
-	function step(delta: 1 | -1) {
-		if (walk.length === 0) return;
-		const next =
-			walkIndex === -1 ? (delta === 1 ? 0 : walk.length - 1) : (walkIndex + delta + walk.length) % walk.length;
-		pick(walk[next].id);
-	}
-
-	/** Every selection made here goes through this, so the cycle's countdown restarts on it. */
-	function pick(id: string | null) {
+	/** Every selection made here goes through this: the note's side panel opens. */
+	function pick(id: string) {
 		onselect(id);
-		cycleRun++;
 	}
 
-	// ---- Auto-cycle (?cycle=<seconds>, see $lib/client/autoCycle.ts) ----------------------------
-	// From the shell, not page.url: it carries over from page to page and is put back in the address
-	// bar shallowly, which page.url doesn't see.
-	const cycleSeconds = $derived(cycleSecondsOf(ui.cycle));
-	let cyclePause = $state<CyclePause>(null);
-	/** Bumped on every pick and tick: restarts the countdown (and its progress bar). */
-	let cycleRun = $state(0);
-	let cycleStarted = false;
-
-	// A pick resumes after a close; closing (× / Esc, nothing selected) pauses.
-	$effect(() => {
-		const id = selectedId;
-		if (!cycleSeconds) return;
-		untrack(() => {
-			if (id === null && !cycleStarted) return; // not started yet: the effect below starts it
-			cyclePause = pauseAfterSelect(cyclePause, id);
-		});
-	});
-
-	// Start on the first issue as soon as there is one, unless something is already selected.
-	$effect(() => {
-		if (!cycleSeconds || cycleStarted || walk.length === 0) return;
-		cycleStarted = true;
-		untrack(() => {
-			if (selectedId === null) step(1);
-		});
-	});
-
-	/** Someone is using the screen (typing, a picker or dialog, the full side panel): don't move. */
-	function cycleHeld(): boolean {
-		return ui.panelOpen || isTyping(document.activeElement) || ui.overlayOpen();
-	}
-
-	$effect(() => {
-		void selectedId;
-		void cycleRun;
-		if (!cycleSeconds || cyclePause) return;
-		const t = setTimeout(() => {
-			if (cycleHeld()) cycleRun++; // try again after another full interval
-			else step(1);
-		}, cycleSeconds * 1000);
-		return () => clearTimeout(t);
-	});
-
-	function toggleCycle() {
-		cyclePause = pauseAfterToggle(cyclePause);
-		if (cyclePause === null && selectedId === null) step(1);
-		else cycleRun++;
-	}
-
-	const cycle = $derived(
-		cycleSeconds ? { seconds: cycleSeconds, paused: cyclePause !== null, run: cycleRun, ontoggle: toggleCycle } : null
-	);
-
+	/** Alt+arrows move the highlighted note; plain keys are the shell's (see the (app) layout). */
 	function onWindowKey(e: KeyboardEvent) {
-		if (!walkKeys) return;
 		if (isTyping(e) || (e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
 		if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.startsWith('Arrow')) {
 			if (nudge(e.key)) e.preventDefault();
-			return;
-		}
-		if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-		if (e.key === ' ' && cycleSeconds) {
-			// Also keeps Space from "clicking" the focused card.
-			e.preventDefault();
-			toggleCycle();
-		} else if (e.key === 'ArrowRight' || e.key === 'j') {
-			e.preventDefault();
-			step(1);
-		} else if (e.key === 'ArrowLeft' || e.key === 'k') {
-			e.preventDefault();
-			step(-1);
 		}
 	}
-
-	/** Fields edited inline in the walk panel: status, both axes, assignees, due date. */
-	const editKeys = $derived(
-		[...new Set(['native:status', x.field?.key, y.field?.key, 'native:assignees', 'native:dueDate'].filter((k): k is FieldKey => !!k))]
-	);
-
-	const facts = $derived(
-		selected && !ui.readOnly
-			? []
-			: selected
-			? [
-					{ label: 'Status', value: board.status(selected)?.label ?? '' },
-					{ label: x.title, value: x.text(selected) },
-					{ label: y.title, value: y.text(selected) },
-					{ label: 'Assignee', value: board.text(selected, 'native:assignees') || 'Unassigned' },
-					...(selected.values['native:dueDate'] ? [{ label: 'Due', value: board.text(selected, 'native:dueDate') }] : [])
-				]
-			: []
-	);
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -478,33 +365,11 @@
 	</div>
 
 	<aside class="side">
-		<IssueDetails
-			issue={selected}
-			slot={selected ? slotFor(selected) : 'none'}
-			epicTitle={selected ? epicTitle(selected) : ''}
-			quadrantName={selectedQuadrant}
-			firstQuadrant={quadrants[walkOrder[0]].name}
-			{facts}
-			position={walkIndex + 1}
-			total={walk.length}
-			onprev={() => step(-1)}
-			onnext={() => step(1)}
-			onclose={() => pick(null)}
-			{cycle}
-			howTo={grid && canMove
-				? `Drag a note to change its ${y.title.toLowerCase()} and ${x.title.toLowerCase()}${canCreate ? '; double-click empty space to add one' : ''}.`
-				: ''}
-		>
-			{#if selected && !ui.readOnly}
-				<dl class="edit-facts">
-					{#each editKeys as k (k)}
-						<dt>{board.field(k)?.name ?? k}</dt>
-						<dd><FieldEditor key={k} item={selected} /></dd>
-					{/each}
-				</dl>
-			{/if}
-			{#if selected && details}{@render details(selected)}{/if}
-		</IssueDetails>
+		{#if grid && canMove}
+			<p class="how-to">
+				Drag a note to change its {y.title.toLowerCase()} and {x.title.toLowerCase()}{canCreate ? '; double-click empty space to add one' : ''}. Click a note for its details.
+			</p>
+		{/if}
 		<Legend
 			{swatches}
 			{focused}
@@ -594,21 +459,10 @@
 	.triage {
 		margin-top: 28px;
 	}
-	.edit-facts {
-		display: grid;
-		grid-template-columns: max-content minmax(0, 1fr);
-		gap: 0 14px;
-		margin: 0 0 12px;
-		font-size: 13px;
-	}
-	.edit-facts dt {
-		color: var(--text-muted);
-		padding: 6px 0;
-	}
-	.edit-facts dd {
+	.how-to {
 		margin: 0;
-		display: flex;
-		align-items: center;
+		font-size: 12.5px;
+		color: var(--text-muted);
 	}
 	.notice {
 		border-radius: var(--radius);

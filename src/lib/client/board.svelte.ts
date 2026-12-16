@@ -290,7 +290,7 @@ export class BoardState {
 		description?: string;
 		values?: Record<string, WriteValue>;
 	}): Promise<WorkItem | null> {
-		const r = await api<{ item: WorkItem }>('/api/items/create', 'POST', input);
+		const r = await api<{ item: WorkItem; warning?: string }>('/api/items/create', 'POST', input);
 		if (!r.ok || !r.body.item) {
 			const what = itemNoun(input.type);
 			this.notify(r.ok ? `Couldn't create the ${what}` : failText(r, `Couldn't create the ${what}`), 'error');
@@ -299,7 +299,9 @@ export class BoardState {
 		const item = r.body.item;
 		this.ownWrites.set(item.id, item.updatedAt);
 		this.replace(item);
-		this.notify(`Created ${item.ref}`);
+		// Saved, but GitLab skipped some values (e.g. Priority) and setting them afterwards failed too
+		if (r.body.warning) this.notify(r.body.warning, 'error');
+		else this.notify(`Created ${item.ref}`);
 		return item;
 	}
 

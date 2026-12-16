@@ -354,7 +354,15 @@ function applyUpdate(input) {
 	return { errors: [], workItem: render(raw) };
 }
 
+/**
+ * Like some real GitLab instances: workItemCreate makes the item but silently skips its custom fields
+ * and status (new board notes came out without Priority or Effort). Off by default; smoke tests turn it
+ * on with POST /__quirks { createSkipsWidgets: true }.
+ */
+const quirks = { createSkipsWidgets: false };
+
 function applyCreate(input) {
+	if (quirks.createSkipsWidgets) input = { ...input, customFieldsWidget: undefined, statusWidget: undefined };
 	const type = typesById[input.workItemTypeId]?.name ?? 'Issue';
 	const path = input.namespacePath;
 	const isEpic = type === 'Epic';
@@ -480,6 +488,11 @@ const server = createServer(async (req, res) => {
 		if (url.pathname === '/api/v4/version') return json(res, 200, { version: '18.6.0-fake', revision: 'fake' });
 		if (url.pathname === '/api/v4/personal_access_tokens/self') return json(res, 200, { scopes: TOKEN_SCOPES });
 		if (url.pathname === '/__writes') return json(res, 200, { writes });
+		if (url.pathname === '/__quirks' && req.method === 'POST') {
+			const body = JSON.parse((await readBody(req)) || '{}');
+			quirks.createSkipsWidgets = !!body.createSkipsWidgets;
+			return json(res, 200, quirks);
+		}
 		if (url.pathname === '/api/graphql' && req.method === 'POST') {
 			const body = JSON.parse(await readBody(req));
 			const op = /(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1] ?? (body.query.includes('metadata') ? 'Metadata' : '');

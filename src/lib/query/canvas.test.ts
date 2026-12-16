@@ -13,6 +13,7 @@ import {
 	statusNamed,
 	tallyGroups,
 	tallyHeat,
+	inPlayStatus,
 	unparkStatus,
 	weeksSince,
 	withoutStatusRules
@@ -215,6 +216,16 @@ describe('parked status', () => {
 		expect(unparkStatus(onlyTriage, 's-parked')?.id).toBe('s-triage');
 		const none = { ...status, options: status.options!.filter((o) => o.category === 'canceled' || o.id === 's-parked') };
 		expect(unparkStatus(none, 's-parked')).toBeNull();
+	});
+
+	it('lands notes on the board in the first "in progress" status, else the unpark one', () => {
+		const withDoing = {
+			...status,
+			options: [...status.options!, { id: 's-doing', label: 'Doing', position: 4, category: 'inProgress' as const }]
+		};
+		expect(inPlayStatus(withDoing, 's-parked')?.id).toBe('s-doing');
+		expect(inPlayStatus(status, 's-parked')?.id).toBe('s-todo');
+		expect(inPlayStatus(null, '')).toBeNull();
 	});
 });
 

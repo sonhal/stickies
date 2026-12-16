@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { prioritizationTools } from '$lib/prioritization.config';
 import { defaultViews } from '$lib/views.config';
 import { parseView } from '$lib/query/schema';
-import { placeItems, quadrantsOf, resolveAxis, screenLayout, walkOrderOf } from '$lib/query/matrix';
+import { placeItems, quadrantsOf, resolveAxis, screenLayout } from '$lib/query/matrix';
 import { item, opt, registry, selectField } from '$lib/testing/factory';
 import { defineTools, prioritizationFields, TOOL_TYPES, toolType, toView } from './tools';
 import type { ToolInstance } from './types';
@@ -63,13 +63,6 @@ describe('tool types', () => {
 		expect(layout.cells[0][0]).toBe('lowHigh'); // top-left
 		expect(quadrantsOf(m)[layout.cells[0][0]].name).toBe('Quick wins');
 		expect(layout.xCaptions).toEqual(['Small', 'Large']);
-		expect(walkOrderOf(m)[0]).toBe('lowHigh'); // the walk-through starts with Quick wins
-	});
-
-	it('walk order defaults to the matrix order and never drops or repeats a quadrant', () => {
-		expect(walkOrderOf({ x: { field: {} }, y: { field: {} } })).toEqual(['highHigh', 'lowHigh', 'highLow', 'lowLow']);
-		const odd = walkOrderOf({ x: { field: {} }, y: { field: {} }, walkOrder: ['lowLow', 'lowLow', 'nope' as never] });
-		expect(odd).toEqual(['lowLow', 'highHigh', 'lowHigh', 'highLow']);
 	});
 
 	it('toView builds an internal matrix view that a user view could never be', () => {

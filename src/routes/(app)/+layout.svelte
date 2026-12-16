@@ -14,7 +14,6 @@
 	import { lazy, whenIdle } from '$lib/client/lazy.svelte';
 	import { deleteText } from '$lib/client/deleteText';
 	import { readSidebarParam, withSidebarParam } from '$lib/client/urlState';
-	import { cycleAfterNavigate, cycleParamValue, withCycleParam } from '$lib/client/autoCycle';
 	import { rotationTarget } from '$lib/client/kioskRotation';
 	import { STATUS_PARAM, statusParamValue } from '$lib/client/statusParam';
 	import type { Command } from '$lib/client/commands';
@@ -81,7 +80,6 @@
 	 * Desktop: sidebar hidden completely for more room. Remembered per browser when you toggle it
 	 * yourself. A URL with ?sidebar=hidden (e.g. a kiosk screen) hides it without saving that.
 	 */
-	ui.cycle = cycleParamValue(page.url.searchParams);
 	let navHidden = $state(false);
 	/**
 	 * The sidebar is hidden because the URL said so. The param then stays in the address bar
@@ -204,8 +202,8 @@
 			if (!next) return;
 			lastMove = Date.now();
 			// ?status rides along, so every prioritization board on the screen shows the same statuses.
-			// ?f= (one board's whole filter) stays on its board. ?sidebar=hidden and ?cycle are put back
-			// by their own effects below.
+			// ?f= (one board's whole filter) stays on its board. ?sidebar=hidden is put back by its own
+			// effect below.
 			const status = statusParamValue(new URL(location.href).searchParams);
 			goto(status === null ? next : `${next}?${STATUS_PARAM}=${encodeURIComponent(status).replace(/%2C/gi, ',')}`);
 		}, 1000);
@@ -271,8 +269,8 @@
 	}
 
 	/**
-	 * Every key listed in $lib/client/shortcuts.ts is handled here, apart from the matrix walk-through
-	 * (MatrixLayout) and Alt+arrows on a focused card (BoardLayout). Keep the two in step.
+	 * Every key listed in $lib/client/shortcuts.ts is handled here, apart from Alt+arrows on the
+	 * selected matrix note (MatrixLayout) and Alt+arrows on a focused card (BoardLayout). Keep the two in step.
 	 */
 	function onKey(e: KeyboardEvent) {
 		const mod = e.metaKey || e.ctrlKey;
@@ -359,7 +357,7 @@
 			ui.createOpen = { ...ui.createDefaults };
 			return;
 		}
-		if (ui.layout === 'matrix') return; // the matrix walk-through owns j/k/arrows
+		if (ui.layout === 'matrix') return; // the matrix has no list order to walk: notes open on click
 
 		// Board: Shift+H / Shift+L move the selected card, like Alt+← / Alt+→.
 		if ((key === 'H' || key === 'L') && !ui.readOnly) {
@@ -467,7 +465,6 @@
 		// From a link it isn't saved: opening a link doesn't change your own preference.
 		if (readSidebarParam(nav.to.url.searchParams)) navHidden = navHiddenByUrl = true;
 		else if (nav.type === 'enter') navHidden = storedNavHidden();
-		ui.cycle = cycleAfterNavigate(ui.cycle, nav.to.url.searchParams);
 		urlReady = true;
 	});
 
@@ -483,15 +480,6 @@
 		if (next) untrack(() => replaceState(next, page.state));
 	});
 
-	// ?cycle carries over the same way: once on, every prioritization board you open next cycles,
-	// and the param stays in the address bar so a reload keeps it. `?cycle=off` turns it off.
-	$effect(() => {
-		void page.url;
-		const cycle = ui.cycle;
-		if (!urlReady) return;
-		const next = withCycleParam(new URL(location.href), cycle);
-		if (next) untrack(() => replaceState(next, page.state));
-	});
 
 	// ---- Command palette ----------------------------------------------------------------------------
 	const epicPath = (id: string) => `/epics/${encodeURIComponent(gidTail(id))}`;

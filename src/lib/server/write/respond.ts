@@ -33,9 +33,15 @@ const PASSED_ON = new Set([400, 401, 403, 404, 422, 429]);
  * permission to delete this in GitLab.").
  */
 export function gitlabFailure(err: GitLabError, forbidden?: string): Response {
+	const { error, status } = gitlabRefusal(err, forbidden);
+	return refuse(error, status);
+}
+
+/** What gitlabFailure answers, as data: for a caller that decides itself what to send. */
+export function gitlabRefusal(err: GitLabError, forbidden?: string): { error: string; status: number } {
 	const status = err.status === 409 ? 422 : PASSED_ON.has(err.status) ? err.status : 502;
 	const error = err.status === 401 ? SIGN_IN_AGAIN : err.status === 403 && forbidden ? forbidden : err.message;
-	return refuse(error, status);
+	return { error, status };
 }
 
 /**
